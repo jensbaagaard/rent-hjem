@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      - PASSWORD
+      - PEOPLE
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - data:/data
+
+volumes:
+  data:

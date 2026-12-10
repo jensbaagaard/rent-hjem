@@ -1,0 +1,230 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+
+from app import Server
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"drawing"
+ICON = "data:image/png;base64,iVBORw0KGgo="
+
+
+class AppTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.server = Server(("127.0.0.1", 0), f"{self.directory.name}/app.db", "hemmeligt", ["Jens", "Anna"])
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.cookie = ""
+        self.call("POST", "/api/login", {"password": "hemmeligt"})
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.directory.cleanup()
+
+    def call(self, method, path, body=None):
+        connection = http.client.HTTPConnection(*self.server.server_address)
+        payload = body if isinstance(body, bytes) or body is None else json.dumps(body)
+        connection.request(method, path, payload, {"Cookie": self.cookie})
+        response = connection.getresponse()
+        self.cookie = (response.getheader("Set-Cookie") or self.cookie).split(";")[0]
+        content = response.read()
+        connection.close()
+        is_json = response.getheader("Content-Type") == "application/json"
+        return response.status, json.loads(content) if is_json else content
+
+    def test_recurring_task_is_due_again_counted_from_the_day_it_was_completed(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Støvsuge", "assignees": ["Jens"], "due": "2026-12-01", "every_days": 7}
+        )
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["due"], "2026-12-17")
+
+    def test_one_off_task_disappears_when_completed(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Pudse vinduer", "assignees": [], "due": "2026-12-10", "every_days": None}
+        )
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"], [])
+
+    def test_task_without_a_schedule_stays_on_the_list_and_remembers_who_did_it_last(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Tømme opvaskeren", "assignees": [], "due": None, "every_days": None}
+        )
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(
+            (state["tasks"][0]["due"], state["tasks"][0]["last_done"], state["tasks"][0]["last_by"]),
+            (None, "2026-12-10", "Anna"),
+        )
+
+    def test_task_without_a_date_cannot_repeat_on_a_schedule(self):
+        status, _ = self.call(
+            "POST", "/api/tasks", {"title": "Vaske tøj", "assignees": [], "due": None, "every_days": 7}
+        )
+
+        self.assertEqual(status, 400)
+
+    def test_task_keeps_who_is_responsible_and_its_icon(self):
+        _, task = self.call(
+            "POST",
+            "/api/tasks",
+            {"title": "Skifte sengetøj", "assignees": ["Jens", "Anna"], "due": "2026-12-10", "every_days": 14, "icon": ICON},
+        )
+
+        _, state = self.call("GET", "/api/state")
+
+        self.assertEqual(
+            state["tasks"],
+            [
+                {
+                    "id": task["id"],
+                    "title": "Skifte sengetøj",
+                    "assignees": ["Jens", "Anna"],
+                    "due": "2026-12-10",
+                    "every_days": 14,
+                    "icon": ICON,
+                    "last_done": None,
+                    "last_by": None,
+                }
+            ],
+        )
+
+    def test_task_handed_over_to_the_partner_belongs_to_the_partner(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Vaske tøj", "assignees": ["Jens"], "due": "2026-12-10", "every_days": None}
+        )
+
+        self.call(
+            "PUT",
+            f"/api/tasks/{task['id']}",
+            {"title": "Vaske tøj", "assignees": ["Anna"], "due": "2026-12-10", "every_days": None},
+        )
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["assignees"], ["Anna"])
+
+    def test_task_assigned_to_an_unknown_person_is_rejected(self):
+        status, _ = self.call(
+            "POST", "/api/tasks", {"title": "Støvsuge", "assignees": ["Naboen"], "due": "2026-12-10", "every_days": None}
+        )
+
+        self.assertEqual(status, 400)
+
+    def test_task_icon_that_is_not_a_png_is_rejected(self):
+        status, _ = self.call(
+            "POST",
+            "/api/tasks",
+            {
+                "title": "Støvsuge",
+                "assignees": [],
+                "due": "2026-12-10",
+                "every_days": None,
+                "icon": "data:text/html,<script>alert(1)</script>",
+            },
+        )
+
+        self.assertEqual(status, 400)
+
+    def test_face_drawn_by_a_person_is_shown_to_the_household(self):
+        self.call("PUT", "/api/faces", {"who": "Anna", "icon": ICON})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["faces"], {"Anna": ICON})
+
+    def test_face_can_be_removed_again(self):
+        self.call("PUT", "/api/faces", {"who": "Anna", "icon": ICON})
+
+        self.call("PUT", "/api/faces", {"who": "Anna", "icon": None})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["faces"], {})
+
+    def test_completing_a_task_shows_a_drawing_made_by_the_partner(self):
+        self.call("POST", "/api/drawings?author=Jens", PNG)
+        _, annas_drawing = self.call("POST", "/api/drawings?author=Anna", PNG)
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Tømme skrald", "assignees": ["Jens"], "due": "2026-12-10", "every_days": None}
+        )
+
+        _, result = self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-10"})
+
+        self.assertEqual(result["drawing"], {"id": annas_drawing["id"], "author": "Anna"})
+
+    def test_every_drawing_is_shown_before_any_is_repeated(self):
+        _, first = self.call("POST", "/api/drawings?author=Anna", PNG)
+        _, second = self.call("POST", "/api/drawings?author=Anna", PNG)
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Vande blomster", "assignees": ["Jens"], "due": "2026-12-10", "every_days": 1}
+        )
+
+        _, once = self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-10"})
+        _, twice = self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-11"})
+
+        self.assertEqual({once["drawing"]["id"], twice["drawing"]["id"]}, {first["id"], second["id"]})
+
+    def test_no_drawing_is_shown_when_the_partner_has_not_made_one(self):
+        self.call("POST", "/api/drawings?author=Jens", PNG)
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Støve af", "assignees": ["Jens"], "due": "2026-12-10", "every_days": None}
+        )
+
+        _, result = self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-10"})
+
+        self.assertIsNone(result["drawing"])
+
+    def test_saved_drawing_is_served_back_as_the_same_image(self):
+        _, drawing = self.call("POST", "/api/drawings?author=Anna", PNG)
+
+        status, image = self.call("GET", f"/api/drawings/{drawing['id']}")
+
+        self.assertEqual((status, image), (200, PNG))
+
+    def test_new_drawing_does_not_take_over_the_address_of_a_deleted_one(self):
+        _, deleted = self.call("POST", "/api/drawings?author=Anna", PNG)
+        self.call("DELETE", f"/api/drawings/{deleted['id']}")
+
+        _, new = self.call("POST", "/api/drawings?author=Anna", PNG)
+
+        self.assertNotEqual(new["id"], deleted["id"])
+
+    def test_upload_that_is_not_an_image_is_rejected(self):
+        status, _ = self.call("POST", "/api/drawings?author=Anna", b"<script>alert(1)</script>")
+
+        self.assertEqual(status, 400)
+
+    def test_login_page_and_its_font_are_served_without_login(self):
+        self.cookie = ""
+
+        page_status, _ = self.call("GET", "/")
+        font_status, font = self.call("GET", "/font.woff2")
+
+        self.assertEqual((page_status, font_status, font[:4]), (200, 200, b"wOF2"))
+
+    def test_requests_without_login_are_rejected(self):
+        self.cookie = ""
+
+        status, _ = self.call("GET", "/api/state")
+
+        self.assertEqual(status, 401)
+
+    def test_wrong_password_does_not_log_in(self):
+        self.cookie = ""
+
+        login_status, _ = self.call("POST", "/api/login", {"password": "forkert"})
+        state_status, _ = self.call("GET", "/api/state")
+
+        self.assertEqual((login_status, state_status), (403, 401))
+
+
+if __name__ == "__main__":
+    unittest.main()

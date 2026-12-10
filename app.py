@@ -1,0 +1,252 @@
+import hmac
+import json
+import os
+import sqlite3
+import time
+from contextlib import contextmanager
+from datetime import date, timedelta
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+INDEX = Path(__file__).with_name("index.html")
+FONT = Path(__file__).with_name("fonts") / "pixelify-sans.woff2"
+MAX_BODY = 5 * 1024 * 1024
+IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
+ICON_PREFIX = "data:image/png;base64,"
+MAX_ICON = 500_000
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    assignees TEXT NOT NULL,
+    due TEXT,
+    every_days INTEGER,
+    icon TEXT,
+    last_done TEXT,
+    last_by TEXT
+);
+CREATE TABLE IF NOT EXISTS faces (
+    name TEXT PRIMARY KEY,
+    icon TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drawings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    author TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    image BLOB NOT NULL,
+    shown INTEGER NOT NULL DEFAULT 0
+);
+"""
+
+
+class NotFound(Exception):
+    pass
+
+
+def reply(data, status=200, headers=None):
+    return status, json.dumps(data).encode(), "application/json", headers or {}
+
+
+def clean_icon(value):
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.startswith(ICON_PREFIX) or len(value) > MAX_ICON:
+        raise ValueError("icon")
+    return value
+
+
+def parse_date(value):
+    if not isinstance(value, str):
+        raise ValueError("date")
+    return date.fromisoformat(value)
+
+
+class Server(ThreadingHTTPServer):
+    def __init__(self, address, db_path, password, people):
+        super().__init__(address, Handler)
+        self.db_path = db_path
+        self.people = people
+        self.password = password.encode()
+        self.token = hmac.new(self.password, b"rent-hjem", sha256).hexdigest()
+        with self.db() as db:
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def db(self):
+        connection = sqlite3.connect(self.db_path)
+        connection.row_factory = sqlite3.Row
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        try:
+            response = self.route()
+        except NotFound:
+            response = reply({"error": "not found"}, 404)
+        except ValueError as error:
+            response = reply({"error": str(error)}, 400)
+        status, body, content_type, headers = response
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", len(body))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_POST = do_PUT = do_DELETE = do_GET
+
+    def route(self):
+        app = self.server
+        url = urlsplit(self.path)
+        target = self.command, url.path.strip("/").split("/")
+        match target:
+            case "GET", [""]:
+                return 200, INDEX.read_bytes(), "text/html; charset=utf-8", {"Cache-Control": "no-cache"}
+            case "GET", ["font.woff2"]:
+                return 200, FONT.read_bytes(), "font/woff2", {"Cache-Control": "public, max-age=31536000"}
+            case "POST", ["api", "login"]:
+                return self.login()
+        if not self.authed():
+            return reply({"error": "unauthorized"}, 401)
+        with app.db() as db:
+            match target:
+                case "GET", ["api", "state"]:
+                    return reply({
+                        "people": app.people,
+                        "tasks": [
+                            {**dict(row), "assignees": json.loads(row["assignees"])}
+                            for row in db.execute("SELECT * FROM tasks ORDER BY due IS NULL, due, id")
+                        ],
+                        "drawings": [dict(row) for row in db.execute("SELECT id, author FROM drawings ORDER BY id DESC")],
+                        "faces": {row["name"]: row["icon"] for row in db.execute("SELECT name, icon FROM faces")},
+                    })
+                case "POST", ["api", "tasks"]:
+                    cursor = db.execute(
+                        "INSERT INTO tasks (title, assignees, due, every_days, icon) VALUES (?, ?, ?, ?, ?)",
+                        self.task_fields(),
+                    )
+                    return reply({"id": cursor.lastrowid})
+                case "PUT", ["api", "tasks", task_id]:
+                    db.execute(
+                        "UPDATE tasks SET title = ?, assignees = ?, due = ?, every_days = ?, icon = ? WHERE id = ?",
+                        (*self.task_fields(), int(task_id)),
+                    )
+                    return reply({})
+                case "DELETE", ["api", "tasks", task_id]:
+                    db.execute("DELETE FROM tasks WHERE id = ?", (int(task_id),))
+                    return reply({})
+                case "POST", ["api", "tasks", task_id, "complete"]:
+                    return reply(self.complete(db, int(task_id)))
+                case "PUT", ["api", "faces"]:
+                    data = self.json_body()
+                    who, icon = data.get("who"), clean_icon(data.get("icon"))
+                    if who not in app.people:
+                        raise ValueError("who")
+                    if icon:
+                        db.execute("INSERT OR REPLACE INTO faces (name, icon) VALUES (?, ?)", (who, icon))
+                    else:
+                        db.execute("DELETE FROM faces WHERE name = ?", (who,))
+                    return reply({})
+                case "POST", ["api", "drawings"]:
+                    author = parse_qs(url.query).get("author", [""])[0]
+                    image = self.body()
+                    mime = next((mime for magic, mime in IMAGE_TYPES.items() if image.startswith(magic)), None)
+                    if author not in app.people or not mime:
+                        raise ValueError("drawing")
+                    cursor = db.execute(
+                        "INSERT INTO drawings (author, mime, image) VALUES (?, ?, ?)", (author, mime, image)
+                    )
+                    return reply({"id": cursor.lastrowid})
+                case "GET", ["api", "drawings", drawing_id]:
+                    row = db.execute("SELECT mime, image FROM drawings WHERE id = ?", (int(drawing_id),)).fetchone()
+                    if not row:
+                        raise NotFound
+                    return 200, row["image"], row["mime"], {"Cache-Control": "private, max-age=31536000, immutable"}
+                case "DELETE", ["api", "drawings", drawing_id]:
+                    db.execute("DELETE FROM drawings WHERE id = ?", (int(drawing_id),))
+                    return reply({})
+        raise NotFound
+
+    def authed(self):
+        cookies = dict(
+            part.strip().split("=", 1) for part in self.headers.get("Cookie", "").split(";") if "=" in part
+        )
+        return hmac.compare_digest(cookies.get("auth", "").encode(), self.server.token.encode())
+
+    def login(self):
+        password = self.json_body().get("password")
+        if not isinstance(password, str) or not hmac.compare_digest(password.encode(), self.server.password):
+            time.sleep(1)
+            return reply({"error": "wrong password"}, 403)
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        cookie = f"auth={self.server.token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000{secure}"
+        return reply({}, headers={"Set-Cookie": cookie})
+
+    def body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= length <= MAX_BODY:
+            raise ValueError("body too large")
+        return self.rfile.read(length)
+
+    def json_body(self):
+        data = json.loads(self.body())
+        if not isinstance(data, dict):
+            raise ValueError("expected a JSON object")
+        return data
+
+    def task_fields(self):
+        data = self.json_body()
+        people = self.server.people
+        title, assignees, every_days = data.get("title"), data.get("assignees"), data.get("every_days")
+        if not isinstance(title, str) or not 0 < len(title.strip()) <= 200:
+            raise ValueError("title")
+        if not isinstance(assignees, list) or any(name not in people for name in assignees):
+            raise ValueError("assignees")
+        due = None if data.get("due") is None else parse_date(data["due"]).isoformat()
+        if every_days is not None and (type(every_days) is not int or not 1 <= every_days <= 3650 or not due):
+            raise ValueError("every_days")
+        icon = clean_icon(data.get("icon"))
+        responsible = json.dumps([name for name in people if name in assignees])
+        return title.strip(), responsible, due, every_days, icon
+
+    def complete(self, db, task_id):
+        data = self.json_body()
+        who, today = data.get("who"), parse_date(data.get("today"))
+        if who not in self.server.people:
+            raise ValueError("who")
+        task = db.execute("SELECT due, every_days FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not task:
+            raise NotFound
+        if task["due"] and not task["every_days"]:
+            db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+        else:
+            next_due = (today + timedelta(days=task["every_days"])).isoformat() if task["every_days"] else None
+            db.execute(
+                "UPDATE tasks SET due = ?, last_done = ?, last_by = ? WHERE id = ?",
+                (next_due, today.isoformat(), who, task_id),
+            )
+        drawing = db.execute(
+            "SELECT id, author FROM drawings WHERE author != ? ORDER BY shown, RANDOM() LIMIT 1", (who,)
+        ).fetchone()
+        if drawing:
+            db.execute("UPDATE drawings SET shown = shown + 1 WHERE id = ?", (drawing["id"],))
+        return {"drawing": dict(drawing) if drawing else None}
+
+
+if __name__ == "__main__":
+    db_path = Path(os.environ.get("DB", "data/app.db"))
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    people = [name.strip() for name in os.environ.get("PEOPLE", "Jens<2,Lilla3<").split(",")]
+    if len(people) != 2 or not all(people):
+        raise SystemExit("PEOPLE must be exactly two comma-separated names")
+    address = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000"))
+    Server(address, db_path, os.environ.get("PASSWORD", "blibblab"), people).serve_forever()

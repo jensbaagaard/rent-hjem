@@ -1,0 +1,1368 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#dcdde1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Rent Hjem">
+<title>Rent Hjem</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -2 15 15' shape-rendering='crispEdges'%3E%3Crect x='-2' y='-2' width='15' height='15' fill='%23f47b20'/%3E%3Cpath fill='%2326272e' d='M9 2h2v1h-2zM8 3h2v1h-2zM7 4h2v1h-2zM0 5h1v1h-1zM6 5h2v1h-2zM0 6h2v1h-2zM5 6h2v1h-2zM1 7h2v1h-2zM4 7h2v1h-2zM2 8h3v1h-3zM3 9h1v1h-1z'/%3E%3C/svg%3E">
+<style>
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url(/font.woff2) format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --ink: #26272e;
+  --dim: #6c707b;
+  --paper: #fbfbf8;
+  --rule: #e4e7ed;
+  --panel: #dcdde1;
+  --edge: #8e9199;
+  --key: #f5f5f2;
+  --accent: #f47b20;
+  --pick: #ffd84a;
+  --late: #cf2f2f;
+  --page: 34rem;
+}
+:root:has(#board:not([hidden])) { --page: 62rem; }
+.c0 { --tone: #6b7080; }
+.c1, .p0 { --tone: #2b6fdb; }
+.c2 { --tone: #7648c9; }
+.c3, .p1 { --tone: #d1336b; }
+.c0, .c1, .c2, .c3, .p0, .p1 {
+  --tint: color-mix(in srgb, var(--tone) 14%, #fff);
+  --faint: color-mix(in srgb, var(--tone) 24%, #fff);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html {
+  min-height: 100%;
+  background:
+    linear-gradient(var(--rule) 1px, transparent 1px) 0 0 / 14px 14px,
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px) 0 0 / 14px 14px,
+    var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  padding-bottom: calc(92px + env(safe-area-inset-bottom));
+  color: var(--ink);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, p, figure { margin: 0; }
+h1, .label, .title, legend, .field > span { font-family: "Pixelify Sans", ui-monospace, Menlo, monospace; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+legend { padding: 0; }
+:focus-visible { outline: 2px dashed var(--ink); outline-offset: 2px; }
+main { max-width: var(--page); margin: 0 auto; padding: 12px; }
+
+.px { flex: none; width: 22px; height: 22px; fill: currentColor; shape-rendering: crispEdges; }
+.note { color: var(--dim); font-size: 14px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.push { margin-left: auto; }
+
+header {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; justify-content: space-between;
+  height: 48px;
+  padding: 0 max(12px, calc((100vw - var(--page)) / 2 + 12px));
+  border-bottom: 2px solid var(--edge);
+  background: var(--panel);
+}
+h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.mark { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 4px; background: var(--accent); }
+.mark .px { width: 11px; height: 11px; scale: 1.6; }
+
+.key {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
+  background: var(--key);
+  box-shadow: 0 2px 0 var(--edge);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.key:hover { background: #fff; }
+.key:active, .key[aria-pressed=true] { translate: 0 2px; box-shadow: none; }
+.key[aria-pressed=true] { border-color: var(--ink); background: var(--pick); }
+.key.go { border-color: var(--ink); background: var(--accent); box-shadow: 0 2px 0 var(--ink); }
+.key.go:active { box-shadow: none; }
+.key.no { color: var(--late); }
+.key:disabled { opacity: .5; pointer-events: none; }
+.key:has(input:focus-visible) { outline: 2px dashed var(--ink); outline-offset: 2px; }
+.visuallyHidden { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips .key { min-height: 34px; padding: 0 10px; font-size: 14px; }
+.me { min-height: 40px; padding: 0 10px 0 2px; }
+.me .face { width: 34px; height: 34px; }
+
+.face {
+  display: inline-grid; place-items: center; flex: none;
+  width: 40px; height: 40px;
+  border: 2px solid var(--tone, var(--edge));
+  border-radius: 4px;
+  background: #fff;
+  color: var(--tone, var(--dim));
+  font-weight: 700;
+  line-height: 1;
+  object-fit: cover;
+  user-select: none; -webkit-user-select: none; -webkit-user-drag: none;
+}
+.tab {
+  display: flex; align-items: center; gap: 4px;
+  height: 40px;
+  padding: 0 8px 0 3px;
+  border-right: 2px solid var(--tone);
+  border-bottom: 2px solid var(--tone);
+  border-bottom-right-radius: 6px;
+  background: var(--tint);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.tab:not(:has(.face)) { padding-left: 8px; }
+.tab .face { width: 34px; height: 34px; border-radius: 3px; font-size: 16px; }
+@media (max-width: 30rem) {
+  .open .tab:has(.face) { padding-right: 3px; }
+  .open .tab:has(.face) .who { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+}
+
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#today::first-letter { text-transform: uppercase; }
+.label {
+  display: flex; align-items: center; gap: 8px;
+  margin: 18px 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.label::before { content: ""; width: 10px; height: 10px; background: currentColor; }
+.label .n { color: var(--dim); }
+.late .label { color: var(--late); }
+
+.msg {
+  display: flex; align-items: center;
+  margin: 8px 0;
+  border: 2px solid var(--tone);
+  border-radius: 6px;
+  background: #fff repeating-linear-gradient(to bottom, transparent 0 39px, var(--faint) 39px 40px);
+  overflow: hidden;
+}
+.msg.c0, .column.c0 { border-style: dashed; }
+.open { flex: 1; min-width: 0; align-self: stretch; text-align: left; }
+.open > span {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start;
+  min-height: 80px;
+  line-height: 40px;
+}
+.open strong { padding: 0 8px; font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.meta { grid-column: 1 / -1; padding: 0 8px; color: var(--dim); font-size: 14px; }
+.late .when { color: var(--late); font-weight: 600; }
+.doodle {
+  flex: none;
+  width: 64px; height: 64px;
+  margin-right: 6px;
+  object-fit: cover;
+  mix-blend-mode: multiply;
+  user-select: none; -webkit-user-select: none; -webkit-user-drag: none;
+}
+.check { flex: none; width: 44px; min-height: 44px; margin-right: 8px; padding: 0; color: var(--edge); }
+.check:hover { color: var(--ink); }
+.check.done { border-color: var(--ink); background: var(--pick); box-shadow: none; color: var(--ink); translate: 0 2px; }
+.empty {
+  margin-top: 16px;
+  padding: 24px 12px;
+  border: 2px dashed var(--edge);
+  border-radius: 6px;
+  background: rgb(255 255 255 / .7);
+  color: var(--dim);
+  text-align: center;
+}
+
+#columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; margin-top: 10px; }
+@media (min-width: 46rem) { #columns { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.column {
+  min-height: 150px;
+  border: 2px solid var(--tone);
+  border-radius: 6px;
+  background: rgb(255 255 255 / .75);
+  overflow: hidden;
+}
+.column h2 {
+  display: flex; align-items: center; gap: 6px;
+  min-height: 40px;
+  padding: 3px 8px 3px 4px;
+  border-bottom: 2px solid var(--tone);
+  background: var(--tint);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.column h2 .face { width: 34px; height: 34px; border-radius: 3px; font-size: 16px; }
+.column h2 .n { margin-left: auto; padding-left: 4px; }
+.column.over { background: var(--tint); }
+.column.over h2 { background: var(--tone); color: #fff; }
+.card {
+  position: relative;
+  display: flex; align-items: center; gap: 6px;
+  margin: 8px;
+  padding: 6px 8px;
+  border: 2px solid var(--tone);
+  border-radius: 6px;
+  background: #fff;
+  cursor: grab;
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.card > div { min-width: 0; }
+.card strong { display: block; font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.card small { color: var(--dim); font-size: 13px; }
+.card:has(.doodle) { flex-direction: column; align-items: flex-start; }
+.card .doodle { margin: 0; }
+.card.lifted { opacity: .3; }
+.card.ghost { position: fixed; z-index: 20; margin: 0; pointer-events: none; box-shadow: 4px 4px 0 rgb(38 39 46 / .25); }
+.card.landed { animation: blink .3s steps(2) 2; }
+.flag {
+  position: absolute; top: 0; right: 0;
+  display: grid; place-items: center;
+  width: 18px; height: 18px;
+  border-bottom-left-radius: 4px;
+  background: var(--late);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.column .note { padding: 20px 8px; text-align: center; }
+
+.pad { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; }
+.pad.small { width: fit-content; margin: 0 auto; }
+.tools { display: flex; flex-direction: column; gap: 4px; }
+.tool {
+  display: grid; place-items: center;
+  width: 36px; height: 36px;
+  border: 2px solid var(--edge);
+  border-radius: 5px;
+  background: var(--key);
+}
+.small .tool { width: 30px; height: 30px; }
+.small .tool .px { width: 11px; height: 11px; scale: 1.6; }
+.tool:hover { background: #fff; }
+.tool[aria-pressed=true] { border-color: var(--ink); background: var(--pick); }
+.dot::before { content: ""; width: var(--dot); height: var(--dot); border-radius: 50%; background: var(--ink); }
+.sheet {
+  position: relative;
+  border: 2px solid var(--tone, var(--edge));
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+}
+.small .sheet { width: 204px; }
+.sheet canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: none; cursor: crosshair; }
+.sheet::after {
+  content: "";
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(var(--rule) 1px, transparent 1px) 0 0 / 16px 16px,
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px) 0 0 / 16px 16px;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.palette { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.swatch {
+  position: relative;
+  display: grid; place-items: center;
+  width: 30px; height: 30px;
+  border: 2px solid var(--edge);
+  border-radius: 4px;
+  background: var(--paint, #fff);
+  cursor: pointer;
+}
+.small .swatch { width: 24px; height: 24px; }
+.swatch[aria-pressed=true], .swatch.on { border-color: var(--ink); box-shadow: inset 0 0 0 2px #fff; }
+.swatch .px { width: 11px; height: 11px; color: var(--edge); }
+.swatch.on .px { visibility: hidden; }
+.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.swatch:has(input:focus-visible) { outline: 2px dashed var(--ink); outline-offset: 2px; }
+#drawings .row { margin-top: 10px; }
+#bigPad { margin-top: 10px; }
+#gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+#gallery .note { grid-column: 1 / -1; }
+.thumb { position: relative; border: 2px solid var(--tone, var(--edge)); border-radius: 6px; background: #fff; overflow: hidden; }
+.thumb img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.thumb button {
+  position: absolute; top: 0; right: 0;
+  display: grid; place-items: center;
+  width: 28px; height: 28px;
+  border-left: 2px solid var(--edge);
+  border-bottom: 2px solid var(--edge);
+  border-bottom-left-radius: 6px;
+  background: var(--key);
+}
+.thumb .px { width: 11px; height: 11px; }
+
+nav {
+  position: fixed; z-index: 5; inset: auto 0 0 0;
+  display: flex; justify-content: center; gap: 6px;
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+  border-top: 2px solid var(--edge);
+  background: var(--panel);
+}
+nav .key { flex: 1; flex-direction: column; gap: 2px; max-width: 8rem; min-height: 54px; padding: 4px 6px; font-size: 13px; }
+
+dialog {
+  width: min(26rem, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  padding: 0;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 6px 6px 0 rgb(38 39 46 / .3);
+  overflow: hidden auto;
+}
+dialog[open] { animation: open .15s steps(3); }
+dialog::backdrop { background: rgb(38 39 46 / .45); }
+@media (max-width: 34rem) {
+  #taskDialog { width: 100vw; max-width: 100vw; margin-bottom: 0; border-width: 2px 0 0; border-radius: 0; box-shadow: none; }
+  #taskDialog .body { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
+.title {
+  display: flex; align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.body { display: grid; gap: 14px; padding: 12px; }
+.field { display: grid; gap: 6px; }
+.field > span, legend {
+  margin-bottom: 6px;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.field > span { margin-bottom: 0; }
+input[type=text], input[type=password], input[type=date], input[type=number] {
+  width: 100%; min-width: 0;
+  height: 40px;
+  padding: 0 10px;
+  border: 2px solid var(--edge);
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+input[type=password]:focus-visible, input[type=date]:focus-visible, input[type=number]:focus-visible {
+  outline: 0;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 2px var(--pick);
+}
+.write { align-items: stretch; margin: 0; background: #fff; }
+.write:focus-within { box-shadow: 0 0 0 2px var(--pick); }
+.write .tab { height: auto; min-height: 40px; border-bottom: 0; border-radius: 0; }
+.write input[type=text] { flex: 1; height: 40px; border: 0; border-radius: 0; background: none; font-size: 18px; font-weight: 600; }
+.write input[type=text]:focus-visible { outline: 0; }
+.chips + input, #kindNote { margin-top: 8px; }
+.every { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--dim); font-size: 14px; }
+.every input { width: 72px; text-align: center; }
+#whoPicker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.choice {
+  position: relative;
+  display: grid; justify-items: center; align-content: start; gap: 4px;
+  padding: 6px 2px;
+  border: 2px solid var(--edge);
+  border-radius: 6px;
+  background: var(--key);
+  box-shadow: 0 2px 0 var(--edge);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+.choice > span:first-of-type { display: flex; gap: 2px; }
+.choice .face { width: 32px; height: 32px; }
+.choice span { overflow-wrap: anywhere; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice:has(input:checked) { border-color: var(--tone); background: var(--tint); box-shadow: none; translate: 0 2px; }
+.choice:has(input:focus-visible) { outline: 2px dashed var(--ink); outline-offset: 2px; }
+
+#whoButtons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.person { flex-direction: column; gap: 8px; padding: 12px 6px; }
+.person .face { width: 72px; height: 72px; font-size: 32px; }
+#loginError { min-height: 20px; color: var(--late); font-weight: 600; }
+#loginForm.shake { animation: shake .2s steps(2) 2; }
+#rewardTask strong { display: block; font-size: 18px; font-weight: 600; }
+.letter { border: 2px solid var(--tone, var(--edge)); border-radius: 6px; background: #fff; overflow: hidden; animation: arrive .3s steps(4); }
+.letter .tab { width: fit-content; }
+.letter img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; }
+
+#toast {
+  position: fixed; inset: auto auto calc(96px + env(safe-area-inset-bottom)) 50%;
+  translate: -50% 0;
+  max-width: calc(100vw - 24px);
+  margin: 0;
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+}
+#confetti {
+  position: fixed; inset: 0;
+  width: 100%; height: 100%;
+  margin: 0; padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+::view-transition-group(*) { animation-duration: .25s; animation-timing-function: steps(5); }
+::view-transition-old(*), ::view-transition-new(*) { animation-timing-function: steps(3); }
+
+@keyframes open { from { opacity: 0; translate: 0 12px; } }
+@keyframes arrive { from { opacity: 0; translate: 0 24px; } }
+@keyframes blink { 50% { opacity: .2; } }
+@keyframes shake { 25% { translate: -6px 0; } 75% { translate: 6px 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="mark"><i data-icon="check"></i></span>Rent Hjem</h1>
+  <button type="button" id="meButton" class="key me" aria-label="Din profil"></button>
+</header>
+
+<main id="list">
+  <div class="bar">
+    <p id="today" class="note"></p>
+    <div class="chips" id="filter">
+      <button type="button" class="key" data-mine="" aria-pressed="true">Alle</button>
+      <button type="button" class="key" data-mine="1" aria-pressed="false">Mine</button>
+    </div>
+  </div>
+  <div id="groups"></div>
+</main>
+
+<main id="board" hidden>
+  <p class="note">Træk et kort til en anden kolonne for at give opgaven videre. På mobil: hold fingeren på kortet et øjeblik først.</p>
+  <div id="columns"></div>
+</main>
+
+<main id="drawings" hidden>
+  <p class="note" id="drawNote"></p>
+  <div id="bigPad" class="pad"></div>
+  <div class="row">
+    <label class="key"><i data-icon="camera"></i>Foto<input type="file" id="upload" accept="image/*" class="visuallyHidden"></label>
+    <button type="button" class="key go push" id="saveDrawing">Gem tegning</button>
+  </div>
+  <h2 class="label">Dine tegninger</h2>
+  <div id="gallery"></div>
+</main>
+
+<nav aria-label="Visninger">
+  <button type="button" class="key" data-tab="list" aria-pressed="true"><i data-icon="list"></i>Opgaver</button>
+  <button type="button" class="key" data-tab="board" aria-pressed="false"><i data-icon="board"></i>Tavle</button>
+  <button type="button" class="key" data-tab="drawings" aria-pressed="false"><i data-icon="pencil"></i>Tegn</button>
+  <button type="button" class="key go" id="addTask"><i data-icon="plus"></i>Ny</button>
+</nav>
+
+<dialog id="taskDialog" aria-labelledby="taskHeading">
+  <form id="taskForm">
+    <h2 class="title" id="taskHeading"></h2>
+    <div class="body c0" id="taskBody">
+      <div class="msg write">
+        <span class="tab" id="composeTab"></span>
+        <input name="title" type="text" required maxlength="200" pattern=".*\S.*" autocomplete="off" enterkeyhint="done" placeholder="Skriv opgaven her" aria-label="Opgave">
+      </div>
+      <fieldset>
+        <legend>Ansvarlig</legend>
+        <div id="whoPicker"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Hvornår</legend>
+        <div class="chips" id="kindChips">
+          <button type="button" class="key" data-kind="once">Én gang</button>
+          <button type="button" class="key" data-kind="repeat">Fast interval</button>
+          <button type="button" class="key" data-kind="loose">Efter behov</button>
+        </div>
+        <p class="note" id="kindNote"></p>
+      </fieldset>
+      <fieldset id="dueField">
+        <legend id="dueLegend"></legend>
+        <div class="chips" id="dueChips">
+          <button type="button" class="key" data-days="0">I dag</button>
+          <button type="button" class="key" data-days="1">I morgen</button>
+          <button type="button" class="key" data-days="7">Om en uge</button>
+        </div>
+        <input name="due" type="date" aria-label="Dato">
+      </fieldset>
+      <fieldset id="repeatField">
+        <legend>Interval</legend>
+        <div class="chips" id="repeatChips">
+          <button type="button" class="key" data-days="1">Hver dag</button>
+          <button type="button" class="key" data-days="7">Hver uge</button>
+          <button type="button" class="key" data-days="14">Hver 2. uge</button>
+          <button type="button" class="key" data-days="30">Hver måned</button>
+        </div>
+        <label class="every">eller hver
+          <input name="every_days" type="number" min="1" max="3650" inputmode="numeric" aria-label="Antal dage mellem hver gang">
+          . dag
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Tegning på kortet</legend>
+        <div id="iconPad" class="pad small"></div>
+      </fieldset>
+      <div class="row">
+        <button type="button" class="key no" id="deleteTask"><i data-icon="trash"></i>Slet</button>
+        <button type="button" class="key push" id="cancelTask">Annuller</button>
+        <button class="key go">Gem</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="who" aria-labelledby="whoHeading">
+  <h2 class="title" id="whoHeading">Hvem er du?</h2>
+  <div class="body">
+    <div id="whoButtons"></div>
+  </div>
+</dialog>
+
+<dialog id="faceDialog" aria-labelledby="faceHeading">
+  <h2 class="title" id="faceHeading">Dit ansigt</h2>
+  <div class="body">
+    <p class="note">Tegn dit ansigt. Det står på de opgaver, der er dine.</p>
+    <div id="facePad" class="pad small"></div>
+    <div class="row">
+      <button type="button" class="key" id="switchPerson">Skift person</button>
+      <button type="button" class="key push" id="closeFace">Luk</button>
+      <button type="button" class="key go" id="saveFace">Gem</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="login" aria-labelledby="loginHeading">
+  <form id="loginForm">
+    <h2 class="title" id="loginHeading">Rent Hjem</h2>
+    <div class="body">
+      <label class="field"><span>Kodeord</span>
+        <input name="password" type="password" required autocomplete="current-password">
+      </label>
+      <p id="loginError" role="alert"></p>
+      <button class="key go">Log ind</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="reward" aria-labelledby="rewardHeading">
+  <h2 class="title" id="rewardHeading">Klaret!</h2>
+  <div class="body">
+    <p id="rewardTask"></p>
+    <figure class="letter" id="rewardLetter">
+      <figcaption class="tab" id="rewardTab"></figcaption>
+      <img id="rewardImage" alt="">
+    </figure>
+    <p class="note" id="rewardHint"></p>
+    <button type="button" class="key go" id="rewardClose">OK</button>
+  </div>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirmText">
+  <form method="dialog">
+    <h2 class="title">Slet</h2>
+    <div class="body">
+      <p id="confirmText"></p>
+      <div class="row">
+        <button class="key push" value="no">Behold</button>
+        <button class="key no" value="yes">Slet</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" popover="manual" role="status"></div>
+<canvas id="confetti" popover="manual" aria-hidden="true"></canvas>
+
+<script type="module">
+const $ = selector => document.querySelector(selector);
+const $$ = selector => [...document.querySelectorAll(selector)];
+const el = (tag, { dataset, ...props } = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  Object.assign(node.dataset, dataset);
+  node.append(...children.flat(Infinity).filter(child => child != null && child !== false));
+  return node;
+};
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const raise = node => {
+  if (node.matches(':popover-open')) node.hidePopover();
+  node.showPopover();
+};
+
+const icons = {
+  check: ['...........', '...........', '.........##', '........##.', '.......##..', '#.....##...', '##...##....', '.##.##.....', '..###......', '...#.......', '...........'],
+  plus: ['...........', '....###....', '....###....', '....###....', '.#########.', '.#########.', '.#########.', '....###....', '....###....', '....###....', '...........'],
+  cross: ['...........', '.##.....##.', '.###...###.', '..###.###..', '...#####...', '....###....', '...#####...', '..###.###..', '.###...###.', '.##.....##.', '...........'],
+  list: ['...........', '.##.######.', '.##.######.', '...........', '.##.######.', '.##.######.', '...........', '.##.######.', '.##.######.', '...........', '...........'],
+  board: ['###.###.###', '...........', '###.###.###', '###.###.###', '###.###.###', '###.....###', '###.....###', '........###', '........###', '...........', '...........'],
+  pencil: ['........##.', '.......####', '......####.', '.....####..', '....####...', '...####....', '..####.....', '.####......', '.###.......', '.##........', '...........'],
+  eraser: ['...........', '...........', '.#########.', '.#...#####.', '.#...#####.', '.#...#####.', '.#...#####.', '.#########.', '...........', '...........', '...........'],
+  undo: ['...........', '...#.......', '..##.......', '.#######...', '..##....#..', '...#.....#.', '.........#.', '.........#.', '........#..', '...#####...', '...........'],
+  trash: ['...........', '....###....', '.#########.', '...........', '..#######..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#######..', '...........'],
+  camera: ['...........', '...###.....', '.#########.', '.#########.', '.###...###.', '.##.....##.', '.##.....##.', '.###...###.', '.#########.', '.#########.', '...........'],
+};
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  svg.setAttribute('viewBox', '0 0 11 11');
+  svg.setAttribute('class', 'px');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', icons[name].flatMap((cells, y) => [...cells].map((cell, x) => cell === '#' ? `M${x} ${y}h1v1h-1z` : '')).join(''));
+  svg.append(path);
+  return svg;
+}
+$$('[data-icon]').forEach(node => node.replaceWith(icon(node.dataset.icon)));
+
+let state = { people: [], tasks: [], drawings: [], faces: {} };
+let me = localStorage.getItem('me');
+let editing = null;
+let onlyMine = false;
+let landed = null;
+let drag = null;
+let draggedAt = 0;
+
+const isoDate = date => date.toLocaleDateString('sv-SE');
+const today = () => isoDate(new Date());
+const inDays = days => {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return isoDate(date);
+};
+const daysUntil = due => Math.round((Date.parse(due) - Date.parse(today())) / 864e5);
+const dueLabel = days =>
+  days < -1 ? `${-days} dage forsinket`
+  : days === -1 ? '1 dag forsinket'
+  : days === 0 ? 'i dag'
+  : days === 1 ? 'i morgen'
+  : `om ${days} dage`;
+const frequency = ({ due, every_days: days }) =>
+  !due ? 'efter behov'
+  : !days ? 'én gang'
+  : days === 1 ? 'hver dag'
+  : days === 7 ? 'hver uge'
+  : days === 14 ? 'hver 2. uge'
+  : days === 30 ? 'hver måned'
+  : `hver ${days}. dag`;
+const lastLabel = task => {
+  if (!task.last_done) return 'Ikke klaret endnu';
+  const days = -daysUntil(task.last_done);
+  return `Sidst klaret ${days <= 0 ? 'i dag' : days === 1 ? 'i går' : `for ${days} dage siden`} af ${task.last_by}`;
+};
+
+const columns = () => {
+  const [first, second] = state.people;
+  return [
+    { label: 'Ingen ansvarlig', short: 'Ingen', who: [] },
+    { label: first, short: first, who: [first] },
+    { label: 'Begge', short: 'Begge', who: [first, second] },
+    { label: second, short: second, who: [second] },
+  ];
+};
+const columnOf = task => Math.max(0, columns().findIndex(column => String(column.who) === String(task.assignees)));
+const partner = () => state.people.find(name => name !== me);
+
+function face(name) {
+  const className = `face p${state.people.indexOf(name)}`;
+  return state.faces[name]
+    ? el('img', { className, src: state.faces[name], alt: '', draggable: false })
+    : el('span', { className, ariaHidden: 'true' }, name[0].toUpperCase());
+}
+const faces = index => columns()[index].who.map(face);
+const tabParts = index => [faces(index), el('span', { className: 'who' }, columns()[index].short)];
+
+async function loadImage(source) {
+  const image = new Image();
+  image.src = source;
+  await image.decode();
+  return image;
+}
+
+function toast(text) {
+  const node = $('#toast');
+  node.textContent = text;
+  raise(node);
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => node.hidePopover(), 2400);
+}
+
+function ask(question) {
+  const dialog = $('#confirm');
+  $('#confirmText').textContent = question;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise(resolve => {
+    dialog.onclose = () => resolve(dialog.returnValue === 'yes');
+  });
+}
+
+const confetti = { pieces: [], running: false };
+
+function burst() {
+  if (calm.matches) return;
+  const colors = ['#f47b20', '#ffd84a', '#2b6fdb', '#d1336b', '#7648c9'];
+  for (let i = 0; i < 70; i++) {
+    confetti.pieces.push({
+      x: innerWidth / 2,
+      y: innerHeight / 2,
+      vx: (Math.random() - .5) * 20,
+      vy: -4 - Math.random() * 14,
+      color: colors[i % colors.length],
+    });
+  }
+  const canvas = $('#confetti');
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
+  raise(canvas);
+  if (!confetti.running) {
+    confetti.running = true;
+    requestAnimationFrame(fall);
+  }
+}
+
+function fall() {
+  const canvas = $('#confetti');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  confetti.pieces = confetti.pieces.filter(piece => piece.y < innerHeight + 12);
+  for (const piece of confetti.pieces) {
+    piece.vy += .5;
+    piece.x += piece.vx;
+    piece.y += piece.vy;
+    ctx.fillStyle = piece.color;
+    ctx.fillRect(Math.round(piece.x / 6) * 6, Math.round(piece.y / 6) * 6, 6, 6);
+  }
+  if (confetti.pieces.length) return requestAnimationFrame(fall);
+  confetti.running = false;
+  canvas.hidePopover();
+}
+
+async function api(method, path, body) {
+  let response;
+  try {
+    response = await fetch(path, { method, body: body instanceof Blob ? body : body && JSON.stringify(body) });
+  } catch (error) {
+    toast('Ingen forbindelse');
+    throw error;
+  }
+  if (response.status === 401) {
+    if (!$('#login').open) $('#login').showModal();
+    throw new Error('unauthorized');
+  }
+  if (!response.ok) {
+    toast('Noget gik galt');
+    throw new Error(`${method} ${path}: ${response.status}`);
+  }
+  return response.json();
+}
+
+async function load() {
+  try {
+    state = await api('GET', '/api/state');
+  } catch {
+    return;
+  }
+  if (!state.people.includes(me)) {
+    if (!$('#who').open) openWho();
+    return;
+  }
+  await render();
+}
+
+function render() {
+  if (!document.startViewTransition || calm.matches) return paint();
+  return document.startViewTransition(paint).finished.catch(() => {});
+}
+
+function paint() {
+  $('#meButton').replaceChildren(face(me), me);
+  $('#today').textContent = new Date().toLocaleDateString('da-DK', { weekday: 'long', day: 'numeric', month: 'long' });
+  paintList();
+  paintBoard();
+  paintDrawings();
+}
+
+function paintList() {
+  const tasks = onlyMine ? state.tasks.filter(task => task.assignees.includes(me)) : state.tasks;
+  const groups = [
+    ['late', 'Forsinket', task => task.due && daysUntil(task.due) < 0],
+    ['today', 'I dag', task => task.due && daysUntil(task.due) === 0],
+    ['soon', 'Kommende', task => task.due && daysUntil(task.due) > 0],
+    ['loose', 'Efter behov', task => !task.due],
+  ];
+  $('#groups').replaceChildren(...groups.map(([kind, title, matches]) => {
+    const matching = tasks.filter(matches);
+    return matching.length > 0 && el('section', { className: kind },
+      el('h2', { className: 'label' }, title, el('span', { className: 'n' }, matching.length)),
+      matching.map(row));
+  }).filter(Boolean));
+  if (!tasks.length) {
+    $('#groups').append(el('p', { className: 'empty' }, state.tasks.length
+      ? 'Du har ingen opgaver lige nu.'
+      : 'Ingen opgaver endnu. Tryk på Ny for at tilføje den første.'));
+  }
+}
+
+function row(task) {
+  const index = columnOf(task);
+  const check = el('button', {
+    type: 'button',
+    className: 'key check',
+    ariaLabel: `Markér “${task.title}” som klaret`,
+    onclick: () => complete(task, check),
+  }, icon('check'));
+  return el('article', { className: `msg c${index}`, style: `view-transition-name: task-${task.id}` },
+    el('button', { type: 'button', className: 'open', onclick: () => openTask(task) },
+      el('span', {},
+        el('span', { className: 'tab' }, tabParts(index)),
+        el('strong', {}, task.title),
+        el('span', { className: 'meta' }, task.due
+          ? [el('span', { className: 'when' }, dueLabel(daysUntil(task.due))), ` · ${frequency(task)}`]
+          : lastLabel(task)))),
+    task.icon && el('img', { className: 'doodle', src: task.icon, alt: '' }),
+    check);
+}
+
+function paintBoard() {
+  $('#columns').replaceChildren(...columns().map((column, index) => {
+    const tasks = state.tasks.filter(task => columnOf(task) === index);
+    return el('section', { className: `column c${index}`, dataset: { column: index } },
+      el('h2', {}, faces(index), column.label, el('span', { className: 'n' }, tasks.length)),
+      tasks.map(card),
+      !tasks.length && el('p', { className: 'note' }, 'Slip et kort her'));
+  }));
+  landed = null;
+}
+
+function card(task) {
+  const node = el('article', {
+    className: `card${landed === task.id ? ' landed' : ''}`,
+    style: `view-transition-name: task-${task.id}`,
+    tabIndex: 0,
+    role: 'button',
+    onpointerdown: event => grab(event, node, task),
+    onclick: () => {
+      if (performance.now() - draggedAt > 400) openTask(task);
+    },
+    onkeydown: event => {
+      if (event.key === 'Enter') openTask(task);
+    },
+    oncontextmenu: event => event.preventDefault(),
+  },
+    task.icon && el('img', { className: 'doodle', src: task.icon, alt: '', draggable: false }),
+    el('div', {}, el('strong', {}, task.title), el('small', {}, frequency(task))),
+    task.due && daysUntil(task.due) < 0 && el('span', { className: 'flag', title: 'Forsinket' }, '!'));
+  return node;
+}
+
+function grab(event, node, task) {
+  if (event.button || drag) return;
+  const origin = { x: event.clientX, y: event.clientY };
+  const box = node.getBoundingClientRect();
+  drag = { ghost: null, over: null };
+  const lift = () => {
+    drag.ghost = node.cloneNode(true);
+    drag.ghost.className = `card ghost c${columnOf(task)}`;
+    drag.ghost.style.cssText = `width:${box.width}px;left:${box.left}px;top:${box.top}px`;
+    document.body.append(drag.ghost);
+    node.classList.add('lifted');
+    navigator.vibrate?.(12);
+  };
+  const timer = event.pointerType === 'mouse' ? null : setTimeout(lift, 260);
+  const move = moved => {
+    const dx = moved.clientX - origin.x;
+    const dy = moved.clientY - origin.y;
+    if (!drag.ghost) {
+      if (Math.hypot(dx, dy) < 8) return;
+      if (moved.pointerType !== 'mouse') return release(moved);
+      lift();
+    }
+    drag.ghost.style.translate = `${dx}px ${dy}px`;
+    const over = document.elementFromPoint(moved.clientX, moved.clientY)?.closest('.column') ?? null;
+    if (over !== drag.over) {
+      drag.over?.classList.remove('over');
+      over?.classList.add('over');
+      drag.over = over;
+    }
+    if (moved.clientY < 70) scrollBy(0, -14);
+    else if (moved.clientY > innerHeight - 120) scrollBy(0, 14);
+  };
+  const release = async released => {
+    clearTimeout(timer);
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', release);
+    removeEventListener('pointercancel', release);
+    const { ghost, over } = drag;
+    drag = null;
+    node.classList.remove('lifted');
+    over?.classList.remove('over');
+    if (!ghost) return;
+    ghost.remove();
+    draggedAt = performance.now();
+    const target = released.type === 'pointerup' && over ? columns()[over.dataset.column] : null;
+    if (!target || String(target.who) === String(task.assignees)) return;
+    landed = task.id;
+    await api('PUT', `/api/tasks/${task.id}`, { ...task, assignees: target.who });
+    toast(target.who.length ? `${target.label} har nu “${task.title}”` : `“${task.title}” har ingen ansvarlig`);
+    load();
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
+}
+
+function paintDrawings() {
+  const index = state.people.indexOf(me);
+  const mine = state.drawings.filter(drawing => drawing.author === me);
+  const waiting = state.drawings.length - mine.length;
+  $('#bigPad').className = `pad p${index}`;
+  $('#drawNote').textContent = `Tegn noget til ${partner()}. Det vises, når ${partner()} klarer en opgave.`
+    + (waiting ? ` ${partner()} har ${waiting} ${waiting === 1 ? 'tegning' : 'tegninger'} klar til dig.` : '');
+  $('#gallery').replaceChildren(...mine.map(drawing => el('figure', { className: `thumb p${index}` },
+    el('img', { src: `/api/drawings/${drawing.id}`, alt: 'Din tegning', loading: 'lazy' }),
+    el('button', {
+      type: 'button',
+      ariaLabel: 'Slet tegning',
+      onclick: async () => {
+        if (!await ask('Vil du slette tegningen?')) return;
+        await api('DELETE', `/api/drawings/${drawing.id}`);
+        load();
+      },
+    }, icon('cross')))));
+  if (!mine.length) $('#gallery').append(el('p', { className: 'note' }, 'Du har ikke gemt nogen tegninger endnu.'));
+}
+
+async function complete(task, button) {
+  button.disabled = true;
+  button.classList.add('done');
+  navigator.vibrate?.(15);
+  try {
+    const [{ drawing }] = await Promise.all([
+      api('POST', `/api/tasks/${task.id}/complete`, { who: me, today: today() }),
+      sleep(300),
+    ]);
+    await load();
+    await reward(task, drawing);
+  } catch (error) {
+    button.disabled = false;
+    button.classList.remove('done');
+    throw error;
+  }
+}
+
+async function reward(task, drawing) {
+  $('#rewardTask').replaceChildren(
+    el('strong', {}, task.title),
+    !task.due ? 'Klar til næste gang.' : task.every_days ? `Næste gang ${dueLabel(task.every_days)}.` : 'Opgaven er væk fra listen.');
+  $('#rewardLetter').hidden = !drawing;
+  $('#rewardHint').hidden = Boolean(drawing);
+  if (drawing) {
+    const source = `/api/drawings/${drawing.id}`;
+    await loadImage(source).catch(() => {});
+    $('#rewardLetter').className = `letter p${state.people.indexOf(drawing.author)}`;
+    $('#rewardTab').replaceChildren(face(drawing.author), drawing.author);
+    $('#rewardImage').src = source;
+    $('#rewardImage').alt = `Tegning fra ${drawing.author}`;
+  } else {
+    $('#rewardHint').textContent = `${partner()} har ikke tegnet noget til dig endnu.`;
+  }
+  $('#reward').showModal();
+  burst();
+}
+
+function sketchpad(root, side, label, widths, start) {
+  const inks = { Sort: '#26272e', Rød: '#cf2f2f', Orange: '#f47b20', Gul: '#ffd84a', Grøn: '#2e9e5b', Blå: '#2b6fdb', Pink: '#d1336b', Brun: '#8a5a3c', Hud: '#f2c9a1' };
+  const canvas = el('canvas', { width: side, height: side, role: 'img', ariaLabel: label });
+  const ctx = canvas.getContext('2d');
+  const undoStack = [];
+  let color = inks.Sort;
+  let width = widths[start];
+  let erasing = false;
+  let last = null;
+
+  const wipe = () => {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, side, side);
+    pad.blank = true;
+    pad.photo = false;
+  };
+  const snapshot = () => {
+    undoStack.push({ pixels: ctx.getImageData(0, 0, side, side), blank: pad.blank });
+    if (undoStack.length > 12) undoStack.shift();
+  };
+  const pad = {
+    canvas,
+    blank: true,
+    photo: false,
+    reset() {
+      undoStack.length = 0;
+      wipe();
+    },
+    show(image, photo = false) {
+      snapshot();
+      wipe();
+      const scale = Math.min(side / image.width, side / image.height);
+      ctx.drawImage(image, (side - image.width * scale) / 2, (side - image.height * scale) / 2, image.width * scale, image.height * scale);
+      pad.blank = false;
+      pad.photo = photo;
+    },
+  };
+
+  const tool = (name, pixels, onclick) => el('button', { type: 'button', className: 'tool', ariaLabel: name, onclick }, icon(pixels));
+  const pencil = tool('Blyant', 'pencil', () => {
+    erasing = false;
+    mark();
+  });
+  const eraser = tool('Viskelæder', 'eraser', () => {
+    erasing = true;
+    mark();
+  });
+  const sizes = widths.map((size, index) => el('button', {
+    type: 'button',
+    className: 'tool dot',
+    style: `--dot:${6 + index * 8}px`,
+    ariaLabel: index ? 'Tyk streg' : 'Tynd streg',
+    onclick: () => {
+      width = size;
+      mark();
+    },
+  }));
+  const undo = tool('Fortryd', 'undo', () => {
+    const previous = undoStack.pop();
+    if (!previous) return;
+    ctx.putImageData(previous.pixels, 0, 0);
+    pad.blank = previous.blank;
+  });
+  const clear = tool('Ryd tegningen', 'trash', () => {
+    snapshot();
+    wipe();
+  });
+  const swatches = Object.entries(inks).map(([name, ink]) => el('button', {
+    type: 'button',
+    className: 'swatch',
+    style: `--paint:${ink}`,
+    ariaLabel: name,
+    onclick: () => choose(ink),
+  }));
+  const picker = el('input', { type: 'color', value: color, ariaLabel: 'Vælg din egen farve', oninput: () => choose(picker.value) });
+  const custom = el('label', { className: 'swatch' }, icon('plus'), picker);
+  const choose = ink => {
+    color = ink;
+    erasing = false;
+    mark();
+  };
+  const mark = () => {
+    const own = !Object.values(inks).includes(color);
+    pencil.ariaPressed = String(!erasing);
+    eraser.ariaPressed = String(erasing);
+    sizes.forEach((button, index) => button.ariaPressed = String(widths[index] === width));
+    swatches.forEach((swatch, index) => swatch.ariaPressed = String(Object.values(inks)[index] === color));
+    custom.classList.toggle('on', own);
+    custom.style.setProperty('--paint', own ? color : '#fff');
+  };
+
+  const point = event => {
+    const box = canvas.getBoundingClientRect();
+    return [(event.clientX - box.left) * side / box.width, (event.clientY - box.top) * side / box.height];
+  };
+  canvas.onpointerdown = event => {
+    if (!event.isPrimary || event.button) return;
+    canvas.setPointerCapture(event.pointerId);
+    snapshot();
+    last = point(event);
+    ctx.fillStyle = erasing ? '#fff' : color;
+    ctx.beginPath();
+    ctx.arc(...last, width / 2, 0, Math.PI * 2);
+    ctx.fill();
+    pad.blank = false;
+  };
+  canvas.onpointermove = event => {
+    if (!last || !event.isPrimary) return;
+    const samples = event.getCoalescedEvents?.() ?? [];
+    for (const sample of samples.length ? samples : [event]) {
+      const next = point(sample);
+      ctx.strokeStyle = erasing ? '#fff' : color;
+      ctx.lineWidth = width;
+      ctx.lineCap = ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(...last);
+      ctx.lineTo(...next);
+      ctx.stroke();
+      last = next;
+    }
+  };
+  canvas.onpointerup = canvas.onpointercancel = () => {
+    last = null;
+  };
+
+  root.append(
+    el('div', { className: 'tools' }, pencil, eraser, sizes, undo, clear),
+    el('div', { className: 'sheet' }, canvas),
+    el('div', { className: 'palette' }, swatches, custom),
+  );
+  wipe();
+  mark();
+  return pad;
+}
+
+const bigPad = sketchpad($('#bigPad'), 800, 'Tegnebræt', [13, 36], 0);
+const iconPad = sketchpad($('#iconPad'), 256, 'Tegning til opgaven', [10, 23], 1);
+const facePad = sketchpad($('#facePad'), 256, 'Dit ansigt', [10, 23], 1);
+
+$('#upload').onchange = async event => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (!file) return;
+  try {
+    bigPad.show(await createImageBitmap(file), true);
+  } catch {
+    toast('Billedet kunne ikke læses');
+  }
+};
+
+$('#saveDrawing').onclick = () => {
+  if (bigPad.blank) return toast('Tegn noget først');
+  bigPad.canvas.toBlob(async blob => {
+    await api('POST', `/api/drawings?author=${encodeURIComponent(me)}`, blob);
+    bigPad.reset();
+    toast('Tegningen er gemt');
+    load();
+  }, bigPad.photo ? 'image/jpeg' : 'image/png', .9);
+};
+
+const kindNotes = {
+  once: 'Opgaven forsvinder, når den er klaret.',
+  repeat: 'Opgaven kommer igen et fast antal dage efter, at den er klaret.',
+  loose: 'Ingen dato. Opgaven bliver stående og kan klares, når der er brug for det.',
+};
+let kind = 'once';
+
+function setKind(next) {
+  const fields = $('#taskForm').elements;
+  kind = next;
+  $$('#kindChips button').forEach(chip => chip.ariaPressed = String(chip.dataset.kind === kind));
+  $('#kindNote').textContent = kindNotes[kind];
+  $('#dueField').hidden = kind === 'loose';
+  $('#repeatField').hidden = kind !== 'repeat';
+  $('#dueLegend').textContent = kind === 'repeat' ? 'Næste gang' : 'Dato';
+  fields.due.required = kind !== 'loose';
+  fields.every_days.required = kind === 'repeat';
+  if (kind !== 'loose' && !fields.due.value) fields.due.value = today();
+  if (kind === 'repeat' && !fields.every_days.value) fields.every_days.value = 7;
+  markRepeat();
+  markDue();
+}
+
+function markRepeat() {
+  const { value } = $('#taskForm').elements.every_days;
+  $$('#repeatChips button').forEach(chip => chip.ariaPressed = String(chip.dataset.days === value));
+}
+
+function markDue() {
+  const { value } = $('#taskForm').elements.due;
+  $$('#dueChips button').forEach(chip => chip.ariaPressed = String(inDays(Number(chip.dataset.days)) === value));
+}
+
+function markWho() {
+  const index = Number($('#taskForm').elements.who.value);
+  $('#taskBody').className = `body c${index}`;
+  $('#composeTab').replaceChildren(...tabParts(index).flat());
+}
+
+function openTask(task = null) {
+  editing = task;
+  const fields = $('#taskForm').elements;
+  $('#taskHeading').textContent = task ? 'Redigér opgave' : 'Ny opgave';
+  $('#deleteTask').hidden = !task;
+  $('#whoPicker').replaceChildren(...columns().map((column, index) => el('label', { className: `choice c${index}` },
+    el('input', { type: 'radio', name: 'who', value: index, checked: index === (task ? columnOf(task) : 0) }),
+    el('span', {}, column.who.length ? faces(index) : el('span', { className: 'face', ariaHidden: 'true' }, '?')),
+    el('span', {}, column.short))));
+  fields.title.value = task?.title ?? '';
+  fields.due.value = task ? task.due ?? '' : today();
+  fields.every_days.value = task?.every_days ?? '';
+  markWho();
+  setKind(!task ? 'once' : !task.due ? 'loose' : task.every_days ? 'repeat' : 'once');
+  iconPad.reset();
+  if (task?.icon) {
+    loadImage(task.icon).then(image => {
+      if (editing === task) iconPad.show(image);
+    });
+  }
+  $('#taskDialog').showModal();
+}
+
+$('#whoPicker').onchange = markWho;
+$('#kindChips').onclick = event => {
+  const chip = event.target.closest('button');
+  if (chip) setKind(chip.dataset.kind);
+};
+$('#repeatChips').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  $('#taskForm').elements.every_days.value = chip.dataset.days;
+  markRepeat();
+};
+$('#dueChips').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  $('#taskForm').elements.due.value = inDays(Number(chip.dataset.days));
+  markDue();
+};
+$('#taskForm').elements.every_days.oninput = markRepeat;
+$('#taskForm').elements.due.oninput = markDue;
+
+$('#taskForm').onsubmit = async event => {
+  event.preventDefault();
+  const fields = event.target.elements;
+  const task = {
+    title: fields.title.value,
+    assignees: columns()[fields.who.value].who,
+    due: kind === 'loose' ? null : fields.due.value,
+    every_days: kind === 'repeat' ? fields.every_days.valueAsNumber : null,
+    icon: iconPad.blank ? null : iconPad.canvas.toDataURL('image/png'),
+  };
+  if (editing) await api('PUT', `/api/tasks/${editing.id}`, task);
+  else await api('POST', '/api/tasks', task);
+  $('#taskDialog').close();
+  toast(editing ? 'Opgaven er opdateret' : 'Opgaven er tilføjet');
+  load();
+};
+
+$('#deleteTask').onclick = async () => {
+  if (!await ask(`Vil du slette “${editing.title}”?`)) return;
+  await api('DELETE', `/api/tasks/${editing.id}`);
+  $('#taskDialog').close();
+  toast('Opgaven er slettet');
+  load();
+};
+$('#cancelTask').onclick = () => $('#taskDialog').close();
+$('#addTask').onclick = () => openTask();
+
+function openWho() {
+  $('#whoButtons').replaceChildren(...state.people.map(name => el('button', {
+    type: 'button',
+    className: 'key person',
+    onclick: () => {
+      me = name;
+      localStorage.setItem('me', name);
+      $('#who').close();
+    },
+  }, face(name), name)));
+  $('#who').showModal();
+}
+
+$('#who').onclose = async () => {
+  if (!state.people.includes(me)) return openWho();
+  await render();
+  if (!state.faces[me]) openFace();
+};
+
+function openFace() {
+  $('#facePad').className = `pad small p${state.people.indexOf(me)}`;
+  facePad.reset();
+  if (state.faces[me]) loadImage(state.faces[me]).then(image => facePad.show(image));
+  $('#faceDialog').showModal();
+}
+
+$('#meButton').onclick = openFace;
+$('#closeFace').onclick = () => $('#faceDialog').close();
+$('#switchPerson').onclick = () => {
+  $('#faceDialog').close();
+  openWho();
+};
+$('#saveFace').onclick = async () => {
+  await api('PUT', '/api/faces', { who: me, icon: facePad.blank ? null : facePad.canvas.toDataURL('image/png') });
+  $('#faceDialog').close();
+  toast(facePad.blank ? 'Ansigtet er fjernet' : 'Ansigtet er gemt');
+  load();
+};
+
+$('#loginForm').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const button = form.querySelector('button');
+  button.disabled = true;
+  const response = await fetch('/api/login', { method: 'POST', body: JSON.stringify({ password: form.elements.password.value }) })
+    .catch(() => null);
+  button.disabled = false;
+  if (!response?.ok) {
+    $('#loginError').textContent = response ? 'Forkert kodeord' : 'Ingen forbindelse';
+    form.classList.add('shake');
+    form.onanimationend = () => form.classList.remove('shake');
+    return;
+  }
+  $('#loginError').textContent = '';
+  form.reset();
+  $('#login').close();
+};
+$('#login').onclose = load;
+
+$('#rewardClose').onclick = () => $('#reward').close();
+
+$('#filter').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  onlyMine = Boolean(chip.dataset.mine);
+  $$('#filter button').forEach(other => other.ariaPressed = String(other === chip));
+  render();
+};
+
+function show(tab) {
+  $$('nav [data-tab]').forEach(button => button.ariaPressed = String(button.dataset.tab === tab));
+  $$('main').forEach(view => view.hidden = view.id !== tab);
+  localStorage.setItem('tab', tab);
+  scrollTo(0, 0);
+}
+$$('nav [data-tab]').forEach(button => button.onclick = () => show(button.dataset.tab));
+
+document.addEventListener('touchmove', event => {
+  if (drag?.ghost) event.preventDefault();
+}, { passive: false });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) load();
+});
+
+show($(`main#${localStorage.getItem('tab')}`) ? localStorage.getItem('tab') : 'list');
+load();
+</script>
+</body>
+</html>
