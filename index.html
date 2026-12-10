@@ -371,7 +371,20 @@ input[type=text], input[type=password], input[type=date], input[type=number] {
   color: inherit;
   font: inherit;
 }
-input[type=password]:focus-visible, input[type=date]:focus-visible, input[type=number]:focus-visible {
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 76px;
+  padding: 8px 10px;
+  border: 2px solid var(--edge);
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+  field-sizing: content;
+}
+textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:focus-visible, input[type=number]:focus-visible {
   outline: 0;
   border-color: var(--ink);
   box-shadow: 0 0 0 2px var(--pick);
@@ -501,6 +514,10 @@ input[type=password]:focus-visible, input[type=date]:focus-visible, input[type=n
         <span class="tab" id="composeTab"></span>
         <input name="title" type="text" required maxlength="200" pattern=".*\S.*" autocomplete="off" enterkeyhint="done" placeholder="Skriv opgaven her" aria-label="Opgave">
       </div>
+      <fieldset>
+        <legend>Beskrivelse</legend>
+        <textarea name="description" rows="3" maxlength="2000" placeholder="Valgfri" aria-label="Beskrivelse"></textarea>
+      </fieldset>
       <fieldset>
         <legend>Ansvarlig</legend>
         <div id="whoPicker"></div>
@@ -1217,6 +1234,7 @@ function openTask(task = null) {
     el('span', {}, column.who.length ? faces(index) : el('span', { className: 'face', ariaHidden: 'true' }, '?')),
     el('span', {}, column.short))));
   fields.title.value = task?.title ?? '';
+  fields.description.value = task?.description ?? '';
   fields.due.value = task ? task.due ?? '' : today();
   fields.every_days.value = task?.every_days ?? '';
   markWho();
@@ -1255,6 +1273,7 @@ $('#taskForm').onsubmit = async event => {
   const fields = event.target.elements;
   const task = {
     title: fields.title.value,
+    description: fields.description.value,
     assignees: columns()[fields.who.value].who,
     due: kind === 'loose' ? null : fields.due.value,
     every_days: kind === 'repeat' ? fields.every_days.valueAsNumber : null,

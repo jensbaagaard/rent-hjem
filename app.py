@@ -16,6 +16,7 @@ MAX_BODY = 5 * 1024 * 1024
 IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 ICON_PREFIX = "data:image/png;base64,"
 MAX_ICON = 500_000
+MAX_DESCRIPTION = 2000
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY,
@@ -25,7 +26,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     every_days INTEGER,
     icon TEXT,
     last_done TEXT,
-    last_by TEXT
+    last_by TEXT,
+    description TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS faces (
     name TEXT PRIMARY KEY,
@@ -72,6 +74,8 @@ class Server(ThreadingHTTPServer):
         self.token = hmac.new(self.password, b"rent-hjem", sha256).hexdigest()
         with self.db() as db:
             db.executescript(SCHEMA)
+            if "description" not in [column["name"] for column in db.execute("PRAGMA table_info(tasks)")]:
+                db.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
 
     @contextmanager
     def db(self):
@@ -131,13 +135,15 @@ class Handler(BaseHTTPRequestHandler):
                     })
                 case "POST", ["api", "tasks"]:
                     cursor = db.execute(
-                        "INSERT INTO tasks (title, assignees, due, every_days, icon) VALUES (?, ?, ?, ?, ?)",
+                        "INSERT INTO tasks (title, assignees, due, every_days, icon, description)"
+                        " VALUES (?, ?, ?, ?, ?, ?)",
                         self.task_fields(),
                     )
                     return reply({"id": cursor.lastrowid})
                 case "PUT", ["api", "tasks", task_id]:
                     db.execute(
-                        "UPDATE tasks SET title = ?, assignees = ?, due = ?, every_days = ?, icon = ? WHERE id = ?",
+                        "UPDATE tasks SET title = ?, assignees = ?, due = ?, every_days = ?, icon = ?, description = ?"
+                        " WHERE id = ?",
                         (*self.task_fields(), int(task_id)),
                     )
                     return reply({})
@@ -215,8 +221,11 @@ class Handler(BaseHTTPRequestHandler):
         if every_days is not None and (type(every_days) is not int or not 1 <= every_days <= 3650 or not due):
             raise ValueError("every_days")
         icon = clean_icon(data.get("icon"))
+        description = data.get("description", "")
+        if not isinstance(description, str) or len(description) > MAX_DESCRIPTION:
+            raise ValueError("description")
         responsible = json.dumps([name for name in people if name in assignees])
-        return title.strip(), responsible, due, every_days, icon
+        return title.strip(), responsible, due, every_days, icon, description.strip()
 
     def complete(self, db, task_id):
         data = self.json_body()

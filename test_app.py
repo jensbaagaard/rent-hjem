@@ -1,5 +1,6 @@
 import http.client
 import json
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -95,9 +96,64 @@ class AppTest(unittest.TestCase):
                     "icon": ICON,
                     "last_done": None,
                     "last_by": None,
+                    "description": "",
                 }
             ],
         )
+
+    def test_task_keeps_its_description(self):
+        self.call(
+            "POST",
+            "/api/tasks",
+            {"title": "Vande planterne", "assignees": [], "due": None, "every_days": None, "description": "Ikke kaktussen"},
+        )
+
+        _, state = self.call("GET", "/api/state")
+
+        self.assertEqual(state["tasks"][0]["description"], "Ikke kaktussen")
+
+    def test_description_can_be_changed_later(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Vande planterne", "assignees": [], "due": None, "every_days": None}
+        )
+
+        self.call(
+            "PUT",
+            f"/api/tasks/{task['id']}",
+            {"title": "Vande planterne", "assignees": [], "due": None, "every_days": None, "description": "Også altanen"},
+        )
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["description"], "Også altanen")
+
+    def test_description_that_is_too_long_is_rejected(self):
+        status, _ = self.call(
+            "POST",
+            "/api/tasks",
+            {"title": "Vande planterne", "assignees": [], "due": None, "every_days": None, "description": "x" * 2001},
+        )
+
+        self.assertEqual(status, 400)
+
+    def test_tasks_saved_before_descriptions_existed_are_kept(self):
+        self.server.shutdown()
+        self.server.server_close()
+        path = f"{self.directory.name}/old.db"
+        old = sqlite3.connect(path)
+        old.execute(
+            "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, assignees TEXT NOT NULL,"
+            " due TEXT, every_days INTEGER, icon TEXT, last_done TEXT, last_by TEXT)"
+        )
+        old.execute("INSERT INTO tasks (title, assignees) VALUES ('Vaske tøj', '[]')")
+        old.commit()
+        old.close()
+
+        self.server = Server(("127.0.0.1", 0), path, "hemmeligt", ["Jens", "Anna"])
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.call("POST", "/api/login", {"password": "hemmeligt"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual((state["tasks"][0]["title"], state["tasks"][0]["description"]), ("Vaske tøj", ""))
 
     def test_task_handed_over_to_the_partner_belongs_to_the_partner(self):
         _, task = self.call(
