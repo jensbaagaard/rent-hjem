@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     icon TEXT,
     last_done TEXT,
     last_by TEXT,
-    description TEXT NOT NULL DEFAULT ''
+    description TEXT NOT NULL DEFAULT '',
+    turn TEXT
 );
 CREATE TABLE IF NOT EXISTS faces (
     name TEXT PRIMARY KEY,
@@ -74,8 +75,11 @@ class Server(ThreadingHTTPServer):
         self.token = hmac.new(self.password, b"rent-hjem", sha256).hexdigest()
         with self.db() as db:
             db.executescript(SCHEMA)
-            if "description" not in [column["name"] for column in db.execute("PRAGMA table_info(tasks)")]:
+            columns = [column["name"] for column in db.execute("PRAGMA table_info(tasks)")]
+            if "description" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+            if "turn" not in columns:
+                db.execute("ALTER TABLE tasks ADD COLUMN turn TEXT")
 
     @contextmanager
     def db(self):
@@ -136,14 +140,14 @@ class Handler(BaseHTTPRequestHandler):
                     })
                 case "POST", ["api", "tasks"]:
                     cursor = db.execute(
-                        "INSERT INTO tasks (title, assignees, due, every_days, icon, description)"
-                        " VALUES (?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO tasks (title, assignees, due, every_days, icon, description, turn)"
+                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
                         self.task_fields(),
                     )
                     return reply({"id": cursor.lastrowid})
                 case "PUT", ["api", "tasks", task_id]:
                     db.execute(
-                        "UPDATE tasks SET title = ?, assignees = ?, due = ?, every_days = ?, icon = ?, description = ?"
+                        "UPDATE tasks SET title = ?, assignees = ?, due = ?, every_days = ?, icon = ?, description = ?, turn = ?"
                         " WHERE id = ?",
                         (*self.task_fields(), int(task_id)),
                     )
@@ -225,24 +229,30 @@ class Handler(BaseHTTPRequestHandler):
         description = data.get("description", "")
         if not isinstance(description, str) or len(description) > MAX_DESCRIPTION:
             raise ValueError("description")
+        turn = data.get("turn")
+        if turn is not None:
+            if turn not in people:
+                raise ValueError("turn")
+            assignees = people
         responsible = json.dumps([name for name in people if name in assignees])
-        return title.strip(), responsible, due, every_days, icon, description.strip()
+        return title.strip(), responsible, due, every_days, icon, description.strip(), turn
 
     def complete(self, db, task_id):
         data = self.json_body()
         who, today = data.get("who"), parse_date(data.get("today"))
         if who not in self.server.people:
             raise ValueError("who")
-        task = db.execute("SELECT due, every_days FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        task = db.execute("SELECT due, every_days, turn FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not task:
             raise NotFound
         if task["due"] and not task["every_days"]:
             db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         else:
             next_due = (today + timedelta(days=task["every_days"])).isoformat() if task["every_days"] else None
+            next_turn = next(name for name in self.server.people if name != who) if task["turn"] else None
             db.execute(
-                "UPDATE tasks SET due = ?, last_done = ?, last_by = ? WHERE id = ?",
-                (next_due, today.isoformat(), who, task_id),
+                "UPDATE tasks SET due = ?, last_done = ?, last_by = ?, turn = ? WHERE id = ?",
+                (next_due, today.isoformat(), who, next_turn, task_id),
             )
         drawing = db.execute(
             "SELECT id, author FROM drawings WHERE author != ? ORDER BY shown, RANDOM() LIMIT 1", (who,)

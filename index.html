@@ -413,6 +413,10 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
 .write input[type=text] { flex: 1; height: 40px; border: 0; border-radius: 0; background: none; font-size: 18px; font-weight: 600; }
 .write input[type=text]:focus-visible { outline: 0; }
 .chips + input, #kindNote { margin-top: 8px; }
+#turnChips { margin-top: 8px; }
+#turnChips .face { width: 22px; height: 22px; }
+.turns { display: inline-flex; vertical-align: -2px; }
+.turns svg { width: 14px; height: 14px; }
 .every { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--dim); font-size: 14px; }
 .every input { width: 72px; text-align: center; }
 #whoPicker { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -539,6 +543,15 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
       <fieldset>
         <legend>Ansvarlig</legend>
         <div id="whoPicker"></div>
+      </fieldset>
+      <fieldset id="shareField">
+        <legend>Hvordan</legend>
+        <div class="chips" id="shareChips">
+          <button type="button" class="key" data-share="together">Sammen</button>
+          <button type="button" class="key" data-share="turns"><i data-icon="turns"></i>På skift</button>
+        </div>
+        <p class="note" id="shareNote"></p>
+        <div class="chips" id="turnChips"></div>
       </fieldset>
       <fieldset>
         <legend>Hvornår</legend>
@@ -673,6 +686,7 @@ const icons = {
   undo: ['...........', '...#.......', '..##.......', '.#######...', '..##....#..', '...#.....#.', '.........#.', '.........#.', '........#..', '...#####...', '...........'],
   trash: ['...........', '....###....', '.#########.', '...........', '..#######..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#######..', '...........'],
   text: ['...........', '.#########.', '.#########.', '....###....', '....###....', '....###....', '....###....', '....###....', '....###....', '...#####...', '...........'],
+  turns: ['......#....', '.......#...', '.#########.', '.......#...', '......#....', '...........', '....#......', '...#.......', '.#########.', '...#.......', '....#......'],
   camera: ['...........', '...###.....', '.#########.', '.#########.', '.###...###.', '.##.....##.', '.##.....##.', '.###...###.', '.#########.', '.#########.', '...........'],
 };
 
@@ -691,6 +705,8 @@ $$('[data-icon]').forEach(node => node.replaceWith(icon(node.dataset.icon)));
 let state = { people: [], tasks: [], drawings: [], faces: {} };
 let me = localStorage.getItem('me');
 let editing = null;
+let share = 'together';
+let turnWho = null;
 let onlyMine = false;
 let landed = null;
 let drag = null;
@@ -733,8 +749,13 @@ const columns = () => {
     { label: second, short: second, who: [second] },
   ];
 };
-const columnOf = task => Math.max(0, columns().findIndex(column => String(column.who) === String(task.assignees)));
-const partner = () => state.people.find(name => name !== me);
+const columnOf = task => task.turn
+  ? Math.max(0, columns().findIndex(column => String(column.who) === String([task.turn])))
+  : Math.max(0, columns().findIndex(column => String(column.who) === String(task.assignees)));
+const isMine = task => task.turn ? task.turn === me : task.assignees.includes(me);
+const turnsMark = () => el('span', { className: 'turns', title: 'På skift' }, icon('turns'));
+const partnerOf = name => state.people.find(other => other !== name);
+const partner = () => partnerOf(me);
 
 function face(name) {
   const className = `face p${state.people.indexOf(name)}`;
@@ -857,7 +878,7 @@ function paint() {
 }
 
 function paintList() {
-  const tasks = onlyMine ? state.tasks.filter(task => task.assignees.includes(me)) : state.tasks;
+  const tasks = onlyMine ? state.tasks.filter(isMine) : state.tasks;
   const groups = [
     ['late', 'Forsinket', task => task.due && daysUntil(task.due) < 0],
     ['today', 'I dag', task => task.due && daysUntil(task.due) === 0],
@@ -892,7 +913,8 @@ function row(task) {
         el('strong', {}, task.title),
         el('span', { className: 'meta' }, task.due
           ? [el('span', { className: 'when' }, dueLabel(daysUntil(task.due))), ` · ${frequency(task)}`]
-          : lastLabel(task)))),
+          : lastLabel(task),
+          task.turn && [' · ', turnsMark(), ` på skift, ${task.turn} har tur`]))),
     task.icon && el('img', { className: 'doodle', src: task.icon, alt: '' }),
     check);
 }
@@ -924,7 +946,7 @@ function card(task) {
     oncontextmenu: event => event.preventDefault(),
   },
     task.icon && el('img', { className: 'doodle', src: task.icon, alt: '', draggable: false }),
-    el('div', {}, el('strong', {}, task.title), el('small', {}, frequency(task))),
+    el('div', {}, el('strong', {}, task.title), el('small', {}, frequency(task), task.turn && [' · ', turnsMark(), ' på skift'])),
     task.due && daysUntil(task.due) < 0 && el('span', { className: 'flag', title: 'Forsinket' }, '!'));
   return node;
 }
@@ -973,11 +995,14 @@ function grab(event, node, task) {
     if (!ghost) return;
     ghost.remove();
     draggedAt = performance.now();
-    const target = released.type === 'pointerup' && over ? columns()[over.dataset.column] : null;
-    if (!target || String(target.who) === String(task.assignees)) return;
+    const index = released.type === 'pointerup' && over ? Number(over.dataset.column) : null;
+    if (index === null || index === columnOf(task)) return;
+    const target = columns()[index];
+    const turn = task.turn && target.who.length === 1 ? target.who[0] : null;
     landed = task.id;
-    await api('PUT', `/api/tasks/${task.id}`, { ...task, assignees: target.who });
-    toast(target.who.length ? `${target.label} har nu “${task.title}”` : `“${task.title}” har ingen ansvarlig`);
+    await api('PUT', `/api/tasks/${task.id}`, { ...task, assignees: target.who, turn });
+    toast(turn ? `${turn} har nu tur til “${task.title}”`
+      : target.who.length ? `${target.label} har nu “${task.title}”` : `“${task.title}” har ingen ansvarlig`);
     load();
   };
   addEventListener('pointermove', move);
@@ -1027,7 +1052,8 @@ async function complete(task, button) {
 async function reward(task, drawing) {
   $('#rewardTask').replaceChildren(
     el('strong', {}, task.title),
-    !task.due ? 'Klar til næste gang.' : task.every_days ? `Næste gang ${dueLabel(task.every_days)}.` : 'Opgaven er væk fra listen.');
+    !task.due ? 'Klar til næste gang.' : task.every_days ? `Næste gang ${dueLabel(task.every_days)}.` : 'Opgaven er væk fra listen.',
+    task.turn && (task.due && !task.every_days ? '' : ` Næste tur: ${partnerOf(me)}.`));
   $('#rewardLetter').hidden = !drawing;
   $('#rewardHint').hidden = Boolean(drawing);
   if (drawing) {
@@ -1311,6 +1337,25 @@ function markWho() {
   const index = Number($('#taskForm').elements.who.value);
   $('#taskBody').className = `body c${index}`;
   $('#composeTab').replaceChildren(...tabParts(index).flat());
+  $('#shareField').hidden = index !== 2;
+  markShare();
+}
+
+function markShare() {
+  $$('#shareChips button').forEach(chip => chip.ariaPressed = String(chip.dataset.share === share));
+  $('#shareNote').textContent = share === 'turns'
+    ? 'I skiftes til at have opgaven. Når den er klaret, går turen videre til den anden. Hvem har tur nu?'
+    : 'I har opgaven sammen, og begge kan klare den.';
+  $('#turnChips').hidden = share !== 'turns';
+  $('#turnChips').replaceChildren(...state.people.map((name, index) => el('button', {
+    type: 'button',
+    className: `key p${index}`,
+    ariaPressed: String(name === turnWho),
+    onclick: () => {
+      turnWho = name;
+      markShare();
+    },
+  }, face(name), name)));
 }
 
 function openTask(task = null) {
@@ -1319,9 +1364,11 @@ function openTask(task = null) {
   $('#taskHeading').textContent = task ? 'Redigér opgave' : 'Ny opgave';
   $('#deleteTask').hidden = !task;
   $('#whoPicker').replaceChildren(...columns().map((column, index) => el('label', { className: `choice c${index}` },
-    el('input', { type: 'radio', name: 'who', value: index, checked: index === (task ? columnOf(task) : 0) }),
+    el('input', { type: 'radio', name: 'who', value: index, checked: index === (task?.turn ? 2 : task ? columnOf(task) : 0) }),
     el('span', {}, column.who.length ? faces(index) : el('span', { className: 'face', ariaHidden: 'true' }, '?')),
     el('span', {}, column.short))));
+  share = task?.turn ? 'turns' : 'together';
+  turnWho = task?.turn ?? me ?? state.people[0];
   fields.title.value = task?.title ?? '';
   fields.description.value = task?.description ?? '';
   fields.due.value = task ? task.due ?? '' : today();
@@ -1338,6 +1385,12 @@ function openTask(task = null) {
 }
 
 $('#whoPicker').onchange = markWho;
+$('#shareChips').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  share = chip.dataset.share;
+  markShare();
+};
 $('#kindChips').onclick = event => {
   const chip = event.target.closest('button');
   if (chip) setKind(chip.dataset.kind);
@@ -1364,6 +1417,7 @@ $('#taskForm').onsubmit = async event => {
     title: fields.title.value,
     description: fields.description.value,
     assignees: columns()[fields.who.value].who,
+    turn: Number(fields.who.value) === 2 && share === 'turns' ? turnWho : null,
     due: kind === 'loose' ? null : fields.due.value,
     every_days: kind === 'repeat' ? fields.every_days.valueAsNumber : null,
     icon: iconPad.blank ? null : iconPad.canvas.toDataURL('image/png'),

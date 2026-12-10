@@ -97,6 +97,7 @@ class AppTest(unittest.TestCase):
                     "last_done": None,
                     "last_by": None,
                     "description": "",
+                    "turn": None,
                 }
             ],
         )
@@ -154,6 +155,49 @@ class AppTest(unittest.TestCase):
 
         _, state = self.call("GET", "/api/state")
         self.assertEqual((state["tasks"][0]["title"], state["tasks"][0]["description"]), ("Vaske tøj", ""))
+
+    def test_shared_task_passes_to_the_partner_when_completed(self):
+        _, task = self.call(
+            "POST", "/api/tasks",
+            {"title": "Skifte sengetøj", "assignees": [], "due": "2026-12-10", "every_days": 14, "turn": "Jens"},
+        )
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-10"})
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["turn"], "Anna")
+        self.assertEqual(state["tasks"][0]["assignees"], ["Jens", "Anna"])
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-24"})
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual((state["tasks"][0]["turn"], state["tasks"][0]["due"]), ("Jens", "2027-01-07"))
+
+    def test_shared_task_done_out_of_turn_goes_to_the_other_person_next(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": None, "every_days": None, "turn": "Jens"}
+        )
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["turn"], "Jens")
+
+    def test_task_can_stop_being_shared(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": None, "every_days": None, "turn": "Anna"}
+        )
+
+        self.call("PUT", f"/api/tasks/{task['id']}", {"title": "Støvsuge", "assignees": ["Anna"], "due": None, "turn": None})
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual((state["tasks"][0]["turn"], state["tasks"][0]["assignees"]), (None, ["Anna"]))
+
+    def test_turn_for_an_unknown_person_is_rejected(self):
+        status, _ = self.call(
+            "POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": None, "turn": "Ukendt"}
+        )
+
+        self.assertEqual(status, 400)
 
     def test_task_handed_over_to_the_partner_belongs_to_the_partner(self):
         _, task = self.call(
