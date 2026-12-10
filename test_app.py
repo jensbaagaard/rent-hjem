@@ -199,6 +199,80 @@ class AppTest(unittest.TestCase):
 
         self.assertEqual(status, 400)
 
+    def calendar_events(self, feed):
+        _, state = self.call("GET", "/api/state")
+        connection = http.client.HTTPConnection(*self.server.server_address)
+        connection.request("GET", f"/calendar/{state['calendar']}/{feed}")
+        response = connection.getresponse()
+        body = response.read().decode()
+        connection.close()
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.getheader("Content-Type"), "text/calendar; charset=utf-8")
+        unfolded = body.replace("\r\n ", "")
+        return [
+            dict(line.split(":", 1) for line in event.strip().split("\r\n") if ":" in line)
+            for event in unfolded.split("BEGIN:VEVENT")[1:]
+        ]
+
+    def test_calendar_shows_tasks_with_a_date_on_their_day(self):
+        self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": ["Jens"], "due": "2099-01-05", "every_days": 7})
+        self.call("POST", "/api/tasks", {"title": "Tømme opvaskeren", "assignees": [], "due": None})
+
+        events = self.calendar_events("alle.ics")
+
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["SUMMARY"], "Støvsuge")
+        self.assertEqual(events[0]["DTSTART;VALUE=DATE"], "20990105")
+        self.assertEqual(events[0]["DTEND;VALUE=DATE"], "20990106")
+
+    def test_personal_calendar_only_has_that_persons_tasks_and_turns(self):
+        self.call("POST", "/api/tasks", {"title": "Jens alene", "assignees": ["Jens"], "due": "2099-01-01"})
+        self.call("POST", "/api/tasks", {"title": "Anna alene", "assignees": ["Anna"], "due": "2099-01-01"})
+        self.call("POST", "/api/tasks", {"title": "Sammen", "assignees": ["Jens", "Anna"], "due": "2099-01-01"})
+        self.call("POST", "/api/tasks", {"title": "Annas tur", "assignees": [], "due": "2099-01-01", "turn": "Anna"})
+
+        jens = [event["SUMMARY"] for event in self.calendar_events("1.ics")]
+        anna = [event["SUMMARY"] for event in self.calendar_events("2.ics")]
+
+        self.assertEqual(jens, ["Jens alene", "Sammen"])
+        self.assertEqual(anna, ["Anna alene", "Sammen", "Annas tur"])
+
+    def test_overdue_task_is_shown_today_in_the_calendar(self):
+        self.call("POST", "/api/tasks", {"title": "Pudse vinduer", "assignees": [], "due": "2000-01-01"})
+
+        [event] = self.calendar_events("alle.ics")
+
+        self.assertEqual(event["SUMMARY"], "Forsinket: Pudse vinduer")
+        self.assertNotEqual(event["DTSTART;VALUE=DATE"], "20000101")
+
+    def test_calendar_text_is_escaped(self):
+        self.call(
+            "POST", "/api/tasks",
+            {"title": "Vaske, tørre; folde", "assignees": [], "due": "2099-01-01", "description": "Linje 1\nLinje 2"},
+        )
+
+        [event] = self.calendar_events("alle.ics")
+
+        self.assertEqual(event["SUMMARY"], "Vaske\\, tørre\\; folde")
+        self.assertTrue(event["DESCRIPTION"].endswith("Linje 1\\nLinje 2"))
+
+    def test_calendar_with_a_wrong_or_old_link_is_not_found(self):
+        _, state = self.call("GET", "/api/state")
+        self.call("POST", "/api/calendar/reset")
+        self.cookie = ""
+
+        old, _ = self.call("GET", f"/calendar/{state['calendar']}/alle.ics")
+        wrong, _ = self.call("GET", "/calendar/forkert/alle.ics")
+
+        self.assertEqual((old, wrong), (404, 404))
+
+    def test_calendar_link_is_only_given_out_after_login(self):
+        self.cookie = ""
+
+        status, _ = self.call("GET", "/api/state")
+
+        self.assertEqual(status, 401)
+
     def test_task_handed_over_to_the_partner_belongs_to_the_partner(self):
         _, task = self.call(
             "POST", "/api/tasks", {"title": "Vaske tøj", "assignees": ["Jens"], "due": "2026-12-10", "every_days": None}

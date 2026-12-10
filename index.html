@@ -413,6 +413,10 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
 .write input[type=text] { flex: 1; height: 40px; border: 0; border-radius: 0; background: none; font-size: 18px; font-weight: 600; }
 .write input[type=text]:focus-visible { outline: 0; }
 .chips + input, #kindNote { margin-top: 8px; }
+#calendarBox { display: grid; gap: 8px; margin: 14px 0 6px; }
+#calendarBox h3 { margin: 0; }
+#calendarLink { width: 100%; font-size: 13px; }
+#calendarBox a.key { text-decoration: none; }
 #turnChips { margin-top: 8px; }
 #turnChips .face { width: 22px; height: 22px; }
 .turns { display: inline-flex; vertical-align: -2px; }
@@ -609,6 +613,23 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
   <div class="body">
     <p class="note">Tegn dit ansigt. Det står på de opgaver, der er dine.</p>
     <div id="facePad" class="pad small"></div>
+    <section id="calendarBox" aria-labelledby="calendarHeading">
+      <h3 class="label" id="calendarHeading">Kalender</h3>
+      <p class="note">Få opgaverne med dato ind i din kalender. Kalenderen henter selv ændringerne.</p>
+      <div class="chips" id="calendarChips">
+        <button type="button" class="key" data-feed="me" aria-pressed="true">Mine opgaver</button>
+        <button type="button" class="key" data-feed="alle" aria-pressed="false">Alle opgaver</button>
+      </div>
+      <input id="calendarLink" type="text" readonly aria-label="Kalenderlink">
+      <div class="row">
+        <a class="key go" id="calendarOpen">Åbn i kalender</a>
+        <button type="button" class="key" id="calendarCopy">Kopiér link</button>
+        <button type="button" class="key push no" id="calendarReset">Nyt link</button>
+      </div>
+      <p class="note"><b>iPhone, Mac og Outlook:</b> tryk Åbn i kalender.
+        <b>Google Kalender:</b> kopiér linket, gå til calendar.google.com, og vælg Andre kalendere → + → Fra webadresse.
+        Linket virker uden kodeord, så del det kun med hinanden.</p>
+    </section>
     <div class="row">
       <button type="button" class="key" id="switchPerson">Skift person</button>
       <button type="button" class="key push" id="closeFace">Luk</button>
@@ -1462,8 +1483,44 @@ function openFace() {
   $('#facePad').className = `pad small p${state.people.indexOf(me)}`;
   facePad.reset();
   if (state.faces[me]) loadImage(state.faces[me]).then(image => facePad.show(image));
+  markCalendar();
   $('#faceDialog').showModal();
 }
+
+let calendarFeed = 'me';
+const calendarPath = () =>
+  `/calendar/${state.calendar}/${calendarFeed === 'me' ? state.people.indexOf(me) + 1 : 'alle'}.ics`;
+
+function markCalendar() {
+  $$('#calendarChips button').forEach(chip => chip.ariaPressed = String(chip.dataset.feed === calendarFeed));
+  $('#calendarLink').value = location.origin + calendarPath();
+  $('#calendarOpen').href = `webcal://${location.host}${calendarPath()}`;
+}
+
+$('#calendarChips').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  calendarFeed = chip.dataset.feed;
+  markCalendar();
+};
+$('#calendarLink').onfocus = event => event.target.select();
+$('#calendarCopy').onclick = async () => {
+  const field = $('#calendarLink');
+  try {
+    await navigator.clipboard.writeText(field.value);
+  } catch {
+    field.focus();
+    field.select();
+    if (!document.execCommand('copy')) return toast('Markér linket og kopiér det selv');
+  }
+  toast('Linket er kopieret');
+};
+$('#calendarReset').onclick = async () => {
+  if (!await ask('Lave et nyt link? De gamle links holder op med at virke, også i jeres kalendere.')) return;
+  state.calendar = (await api('POST', '/api/calendar/reset')).calendar;
+  markCalendar();
+  toast('Nyt link lavet. Tilføj det i kalenderen igen.');
+};
 
 $('#meButton').onclick = openFace;
 $('#closeFace').onclick = () => $('#faceDialog').close();

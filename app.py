@@ -1,14 +1,16 @@
 import hmac
 import json
 import os
+import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 INDEX = Path(__file__).with_name("index.html")
 FONTS = Path(__file__).with_name("fonts")
@@ -33,6 +35,10 @@ CREATE TABLE IF NOT EXISTS tasks (
 CREATE TABLE IF NOT EXISTS faces (
     name TEXT PRIMARY KEY,
     icon TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS drawings (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -60,6 +66,72 @@ def clean_icon(value):
     return value
 
 
+def local_today():
+    try:
+        zone = ZoneInfo(os.environ.get("TIMEZONE", "Europe/Copenhagen"))
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone.utc
+    return datetime.now(zone).date()
+
+
+def ics_text(value):
+    return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
+
+
+def ics_fold(line):
+    data = line.encode()
+    parts = []
+    while len(data) > 75:
+        cut = 75 if not parts else 74
+        while cut and (data[cut] & 0xC0) == 0x80:
+            cut -= 1
+        parts.append(data[:cut])
+        data = data[cut:]
+    parts.append(data)
+    return "\r\n ".join(part.decode() for part in parts)
+
+
+def calendar(tasks, name, today):
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//Rent Hjem//DA",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        f"X-WR-CALNAME:{ics_text(name)}",
+        "REFRESH-INTERVAL;VALUE=DURATION:PT1H",
+        "X-PUBLISHED-TTL:PT1H",
+    ]
+    for task in tasks:
+        due = date.fromisoformat(task["due"])
+        late = due < today
+        day = today if late else due
+        who = (
+            f"På skift, {task['turn']} har tur" if task["turn"]
+            else "Ansvarlig: " + " og ".join(task["assignees"]) if task["assignees"]
+            else "Ingen ansvarlig"
+        )
+        details = [who]
+        if late:
+            details.append(f"Skulle have været klaret {due.isoformat()}")
+        if task["description"]:
+            details.append(task["description"])
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:task-{task['id']}@rent-hjem",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART;VALUE=DATE:{day.strftime('%Y%m%d')}",
+            f"DTEND;VALUE=DATE:{(day + timedelta(days=1)).strftime('%Y%m%d')}",
+            f"SUMMARY:{ics_text(('Forsinket: ' if late else '') + task['title'])}",
+            f"DESCRIPTION:{ics_text(chr(10).join(details))}",
+            "TRANSP:TRANSPARENT",
+            "END:VEVENT",
+        ]
+    lines.append("END:VCALENDAR")
+    return "".join(ics_fold(line) + "\r\n" for line in lines).encode()
+
+
 def parse_date(value):
     if not isinstance(value, str):
         raise ValueError("date")
@@ -80,6 +152,9 @@ class Server(ThreadingHTTPServer):
                 db.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
             if "turn" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN turn TEXT")
+            db.execute(
+                "INSERT OR IGNORE INTO settings (key, value) VALUES ('calendar', ?)", (secrets.token_urlsafe(24),)
+            )
 
     @contextmanager
     def db(self):
@@ -124,6 +199,8 @@ class Handler(BaseHTTPRequestHandler):
                 return 200, font.read_bytes(), "font/woff2", {"Cache-Control": "public, max-age=31536000"}
             case "POST", ["api", "login"]:
                 return self.login()
+            case "GET", ["calendar", token, feed]:
+                return self.calendar_feed(token, feed)
         if not self.authed():
             return reply({"error": "unauthorized"}, 401)
         with app.db() as db:
@@ -137,7 +214,11 @@ class Handler(BaseHTTPRequestHandler):
                         ],
                         "drawings": [dict(row) for row in db.execute("SELECT id, author FROM drawings ORDER BY id DESC")],
                         "faces": {row["name"]: row["icon"] for row in db.execute("SELECT name, icon FROM faces")},
+                        "calendar": self.calendar_token(db),
                     })
+                case "POST", ["api", "calendar", "reset"]:
+                    db.execute("UPDATE settings SET value = ? WHERE key = 'calendar'", (secrets.token_urlsafe(24),))
+                    return reply({"calendar": self.calendar_token(db)})
                 case "POST", ["api", "tasks"]:
                     cursor = db.execute(
                         "INSERT INTO tasks (title, assignees, due, every_days, icon, description, turn)"
@@ -186,6 +267,25 @@ class Handler(BaseHTTPRequestHandler):
                     db.execute("DELETE FROM drawings WHERE id = ?", (int(drawing_id),))
                     return reply({})
         raise NotFound
+
+    def calendar_token(self, db):
+        return db.execute("SELECT value FROM settings WHERE key = 'calendar'").fetchone()["value"]
+
+    def calendar_feed(self, token, feed):
+        people = self.server.people
+        feeds = {"alle.ics": None, **{f"{index + 1}.ics": name for index, name in enumerate(people)}}
+        with self.server.db() as db:
+            if not hmac.compare_digest(token.encode(), self.calendar_token(db).encode()) or feed not in feeds:
+                raise NotFound
+            tasks = [
+                {**dict(row), "assignees": json.loads(row["assignees"])}
+                for row in db.execute("SELECT * FROM tasks WHERE due IS NOT NULL ORDER BY due, id")
+            ]
+        who = feeds[feed]
+        if who:
+            tasks = [task for task in tasks if (task["turn"] == who if task["turn"] else who in task["assignees"])]
+        name = f"Rent Hjem: {who}" if who else "Rent Hjem"
+        return 200, calendar(tasks, name, local_today()), "text/calendar; charset=utf-8", {"Cache-Control": "no-cache"}
 
     def authed(self):
         cookies = dict(
