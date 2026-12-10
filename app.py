@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 INDEX = Path(__file__).with_name("index.html")
-FONT = Path(__file__).with_name("fonts") / "pixelify-sans.woff2"
+FONTS = Path(__file__).with_name("fonts")
 MAX_BODY = 5 * 1024 * 1024
 IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 ICON_PREFIX = "data:image/png;base64,"
@@ -115,8 +115,9 @@ class Handler(BaseHTTPRequestHandler):
         match target:
             case "GET", [""]:
                 return 200, INDEX.read_bytes(), "text/html; charset=utf-8", {"Cache-Control": "no-cache"}
-            case "GET", ["font.woff2"]:
-                return 200, FONT.read_bytes(), "font/woff2", {"Cache-Control": "public, max-age=31536000"}
+            case "GET", ["font.woff2" | "cute.woff2" as name]:
+                font = FONTS / {"font.woff2": "pixelify-sans.woff2", "cute.woff2": "chewy.woff2"}[name]
+                return 200, font.read_bytes(), "font/woff2", {"Cache-Control": "public, max-age=31536000"}
             case "POST", ["api", "login"]:
                 return self.login()
         if not self.authed():

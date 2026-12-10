@@ -263,8 +263,11 @@ class AppTest(unittest.TestCase):
 
         page_status, _ = self.call("GET", "/")
         font_status, font = self.call("GET", "/font.woff2")
+        cute_status, cute = self.call("GET", "/cute.woff2")
 
-        self.assertEqual((page_status, font_status, font[:4]), (200, 200, b"wOF2"))
+        self.assertEqual(
+            (page_status, font_status, font[:4], cute_status, cute[:4]), (200, 200, b"wOF2", 200, b"wOF2")
+        )
 
     def test_requests_without_login_are_rejected(self):
         self.cookie = ""

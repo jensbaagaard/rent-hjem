@@ -15,6 +15,11 @@
   font-weight: 400 700;
   font-display: swap;
 }
+@font-face {
+  font-family: "Chewy";
+  src: url(/cute.woff2) format("woff2");
+  font-display: block;
+}
 :root {
   color-scheme: light;
   --ink: #26272e;
@@ -271,6 +276,19 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight:
 }
 .small .sheet { width: 204px; }
 .sheet canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: none; cursor: crosshair; }
+.sheet.texting canvas { cursor: text; }
+.words {
+  position: absolute; z-index: 1;
+  margin: 0; padding: 0 2px;
+  border: 2px dashed var(--ink);
+  border-radius: 4px;
+  background: rgb(255 255 255 / .55);
+  font-family: "Chewy", cursive;
+  line-height: 1.1;
+  -webkit-text-stroke: 0;
+  outline: 0;
+  translate: 0 -50%;
+}
 .sheet::after {
   content: "";
   position: absolute; inset: 0;
@@ -654,6 +672,7 @@ const icons = {
   eraser: ['...........', '...........', '.#########.', '.#...#####.', '.#...#####.', '.#...#####.', '.#...#####.', '.#########.', '...........', '...........', '...........'],
   undo: ['...........', '...#.......', '..##.......', '.#######...', '..##....#..', '...#.....#.', '.........#.', '.........#.', '........#..', '...#####...', '...........'],
   trash: ['...........', '....###....', '.#########.', '...........', '..#######..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#######..', '...........'],
+  text: ['...........', '.#########.', '.#########.', '....###....', '....###....', '....###....', '....###....', '....###....', '....###....', '...#####...', '...........'],
   camera: ['...........', '...###.....', '.#########.', '.#########.', '.###...###.', '.##.....##.', '.##.....##.', '.###...###.', '.#########.', '.#########.', '...........'],
 };
 
@@ -1029,11 +1048,13 @@ function sketchpad(root, side, label, widths, start) {
   const inks = { Sort: '#26272e', Rød: '#cf2f2f', Orange: '#f47b20', Gul: '#ffd84a', Grøn: '#2e9e5b', Blå: '#2b6fdb', Pink: '#d1336b', Brun: '#8a5a3c', Hud: '#f2c9a1' };
   const canvas = el('canvas', { width: side, height: side, role: 'img', ariaLabel: label });
   const ctx = canvas.getContext('2d');
+  const sheet = el('div', { className: 'sheet' }, canvas);
   const undoStack = [];
   let color = inks.Sort;
   let width = widths[start];
-  let erasing = false;
+  let mode = 'pen';
   let last = null;
+  let words = null;
 
   const wipe = () => {
     ctx.fillStyle = '#fff';
@@ -1050,6 +1071,8 @@ function sketchpad(root, side, label, widths, start) {
     blank: true,
     photo: false,
     reset() {
+      words?.remove();
+      words = null;
       undoStack.length = 0;
       wipe();
     },
@@ -1065,11 +1088,16 @@ function sketchpad(root, side, label, widths, start) {
 
   const tool = (name, pixels, onclick) => el('button', { type: 'button', className: 'tool', ariaLabel: name, onclick }, icon(pixels));
   const pencil = tool('Blyant', 'pencil', () => {
-    erasing = false;
+    mode = 'pen';
     mark();
   });
   const eraser = tool('Viskelæder', 'eraser', () => {
-    erasing = true;
+    mode = 'erase';
+    mark();
+  });
+  const writer = tool('Skriv tekst', 'text', () => {
+    mode = 'text';
+    document.fonts.load(`${textSize()}px Chewy`);
     mark();
   });
   const sizes = widths.map((size, index) => el('button', {
@@ -1103,13 +1131,17 @@ function sketchpad(root, side, label, widths, start) {
   const custom = el('label', { className: 'swatch' }, icon('plus'), picker);
   const choose = ink => {
     color = ink;
-    erasing = false;
+    if (mode === 'erase') mode = 'pen';
+    if (words) words.style.color = color;
     mark();
   };
   const mark = () => {
     const own = !Object.values(inks).includes(color);
-    pencil.ariaPressed = String(!erasing);
-    eraser.ariaPressed = String(erasing);
+    pencil.ariaPressed = String(mode === 'pen');
+    eraser.ariaPressed = String(mode === 'erase');
+    writer.ariaPressed = String(mode === 'text');
+    sheet.classList.toggle('texting', mode === 'text');
+    if (words) words.style.fontSize = `${textSize() * scale()}px`;
     sizes.forEach((button, index) => button.ariaPressed = String(widths[index] === width));
     swatches.forEach((swatch, index) => swatch.ariaPressed = String(Object.values(inks)[index] === color));
     custom.classList.toggle('on', own);
@@ -1120,12 +1152,69 @@ function sketchpad(root, side, label, widths, start) {
     const box = canvas.getBoundingClientRect();
     return [(event.clientX - box.left) * side / box.width, (event.clientY - box.top) * side / box.height];
   };
+  // Text: tap the picture, type, Enter (or tap elsewhere) puts it on; Escape drops it.
+  const textSize = () => Math.round(side * (width === widths[0] ? 0.07 : 0.12));
+  const scale = () => canvas.getBoundingClientRect().width / side;
+  const stamp = (text, x, y) => {
+    const size = textSize();
+    ctx.font = `${size}px Chewy, cursive`;
+    const room = side * 0.97;
+    const fit = Math.min(1, room / Math.max(1, ctx.measureText(text).width));
+    ctx.font = `${Math.floor(size * fit)}px Chewy, cursive`;
+    x = Math.max(side * 0.015, Math.min(x, side * 0.985 - ctx.measureText(text).width));
+    snapshot();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(3, size * fit / 5);
+    ctx.strokeStyle = '#fff';
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+    pad.blank = false;
+  };
+  const write = ([x, y]) => {
+    const input = el('input', {
+      type: 'text', className: 'words', maxLength: 80, size: 3, enterKeyHint: 'done', ariaLabel: 'Tekst på billedet',
+      style: `left:${x * scale()}px;top:${y * scale()}px;color:${color};font-size:${textSize() * scale()}px`,
+    });
+    let done = false;
+    const finish = keep => {
+      if (done) return;
+      done = true;
+      const text = input.value.trim();
+      input.remove();
+      if (words === input) words = null;
+      if (keep && text) stamp(text, x, y);
+    };
+    input.oninput = () => input.size = Math.max(3, input.value.length + 1);
+    input.onkeydown = event => {
+      if (event.key === 'Enter' || event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(event.key === 'Enter');
+      }
+    };
+    input.onblur = () => finish(true);
+    words = input;
+    sheet.append(input);
+    input.focus();
+  };
+  let wasWriting = false;
+  canvas.onclick = event => {
+    if (mode !== 'text') return;
+    if (wasWriting || words) return words?.blur();
+    write(point(event));
+  };
+
   canvas.onpointerdown = event => {
+    wasWriting = Boolean(words);
+    if (mode === 'text') return;
     if (!event.isPrimary || event.button) return;
     canvas.setPointerCapture(event.pointerId);
     snapshot();
     last = point(event);
-    ctx.fillStyle = erasing ? '#fff' : color;
+    ctx.fillStyle = mode === 'erase' ? '#fff' : color;
     ctx.beginPath();
     ctx.arc(...last, width / 2, 0, Math.PI * 2);
     ctx.fill();
@@ -1136,7 +1225,7 @@ function sketchpad(root, side, label, widths, start) {
     const samples = event.getCoalescedEvents?.() ?? [];
     for (const sample of samples.length ? samples : [event]) {
       const next = point(sample);
-      ctx.strokeStyle = erasing ? '#fff' : color;
+      ctx.strokeStyle = mode === 'erase' ? '#fff' : color;
       ctx.lineWidth = width;
       ctx.lineCap = ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -1151,8 +1240,8 @@ function sketchpad(root, side, label, widths, start) {
   };
 
   root.append(
-    el('div', { className: 'tools' }, pencil, eraser, sizes, undo, clear),
-    el('div', { className: 'sheet' }, canvas),
+    el('div', { className: 'tools' }, pencil, eraser, writer, sizes, undo, clear),
+    sheet,
     el('div', { className: 'palette' }, swatches, custom),
   );
   wipe();
