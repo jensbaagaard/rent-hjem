@@ -146,6 +146,7 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight:
 
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #today::first-letter { text-transform: uppercase; }
+#views { margin-top: 10px; }
 .label {
   display: flex; align-items: center; gap: 8px;
   margin: 18px 0 6px;
@@ -506,6 +507,12 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
       <button type="button" class="key" data-mine="1" aria-pressed="false">Mine</button>
     </div>
   </div>
+  <div class="chips" id="views" role="group" aria-label="Visning">
+    <button type="button" class="key" data-view="list">Liste</button>
+    <button type="button" class="key" data-view="today">I dag</button>
+    <button type="button" class="key" data-view="week">Denne uge</button>
+    <button type="button" class="key" data-view="month">Denne måned</button>
+  </div>
   <div id="groups"></div>
 </main>
 
@@ -728,7 +735,9 @@ let me = localStorage.getItem('me');
 let editing = null;
 let share = 'together';
 let turnWho = null;
-let onlyMine = false;
+let onlyMine = localStorage.getItem('onlyMine') === '1';
+const views = ['list', 'today', 'week', 'month'];
+let view = views.includes(localStorage.getItem('view')) ? localStorage.getItem('view') : 'list';
 let landed = null;
 let drag = null;
 let draggedAt = 0;
@@ -898,23 +907,53 @@ function paint() {
   paintDrawings();
 }
 
+const viewEnd = () => {
+  const now = new Date();
+  return view === 'today' ? today()
+    : view === 'week' ? inDays((7 - now.getDay()) % 7)
+    : isoDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+};
+const dayTitle = due => {
+  const days = daysUntil(due);
+  return days === 0 ? 'I dag'
+    : days === 1 ? 'I morgen'
+    : new Date(`${due}T12:00`).toLocaleDateString('da-DK', { weekday: 'long', day: 'numeric', month: 'long' });
+};
+const emptyNotes = {
+  list: 'Du har ingen opgaver lige nu.',
+  today: 'Intet at lave i dag.',
+  week: 'Intet at lave resten af ugen.',
+  month: 'Intet at lave resten af måneden.',
+};
+
 function paintList() {
   const tasks = onlyMine ? state.tasks.filter(isMine) : state.tasks;
-  const groups = [
-    ['late', 'Forsinket', task => task.due && daysUntil(task.due) < 0],
-    ['today', 'I dag', task => task.due && daysUntil(task.due) === 0],
-    ['soon', 'Kommende', task => task.due && daysUntil(task.due) > 0],
-    ['loose', 'Efter behov', task => !task.due],
-  ];
-  $('#groups').replaceChildren(...groups.map(([kind, title, matches]) => {
+  let groups;
+  if (view === 'list') {
+    groups = [
+      ['late', 'Forsinket', task => task.due && daysUntil(task.due) < 0],
+      ['today', 'I dag', task => task.due && daysUntil(task.due) === 0],
+      ['soon', 'Kommende', task => task.due && daysUntil(task.due) > 0],
+      ['loose', 'Efter behov', task => !task.due],
+    ];
+  } else {
+    const end = viewEnd();
+    const days = [...new Set(tasks.map(task => task.due).filter(due => due && due >= today() && due <= end))].sort();
+    groups = [
+      ['late', 'Forsinket', task => task.due && daysUntil(task.due) < 0],
+      ...days.map(due => [daysUntil(due) === 0 ? 'today' : 'soon', dayTitle(due), task => task.due === due]),
+    ];
+  }
+  const sections = groups.map(([kind, title, matches]) => {
     const matching = tasks.filter(matches);
     return matching.length > 0 && el('section', { className: kind },
       el('h2', { className: 'label' }, title, el('span', { className: 'n' }, matching.length)),
       matching.map(row));
-  }).filter(Boolean));
-  if (!tasks.length) {
+  }).filter(Boolean);
+  $('#groups').replaceChildren(...sections);
+  if (!sections.length) {
     $('#groups').append(el('p', { className: 'empty' }, state.tasks.length
-      ? 'Du har ingen opgaver lige nu.'
+      ? emptyNotes[view]
       : 'Ingen opgaver endnu. Tryk på Ny for at tilføje den første.'));
   }
 }
@@ -1561,9 +1600,23 @@ $('#filter').onclick = event => {
   const chip = event.target.closest('button');
   if (!chip) return;
   onlyMine = Boolean(chip.dataset.mine);
-  $$('#filter button').forEach(other => other.ariaPressed = String(other === chip));
+  localStorage.setItem('onlyMine', onlyMine ? '1' : '');
+  markListChips();
   render();
 };
+$('#views').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  view = chip.dataset.view;
+  localStorage.setItem('view', view);
+  markListChips();
+  render();
+};
+function markListChips() {
+  $$('#filter button').forEach(chip => chip.ariaPressed = String(Boolean(chip.dataset.mine) === onlyMine));
+  $$('#views button').forEach(chip => chip.ariaPressed = String(chip.dataset.view === view));
+}
+markListChips();
 
 function show(tab) {
   $$('nav [data-tab]').forEach(button => button.ariaPressed = String(button.dataset.tab === tab));
