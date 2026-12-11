@@ -32,6 +32,14 @@ CREATE TABLE IF NOT EXISTS tasks (
     description TEXT NOT NULL DEFAULT '',
     turn TEXT
 );
+CREATE TABLE IF NOT EXISTS done (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER,
+    title TEXT NOT NULL,
+    who TEXT NOT NULL,
+    day TEXT NOT NULL,
+    icon TEXT
+);
 CREATE TABLE IF NOT EXISTS faces (
     name TEXT PRIMARY KEY,
     icon TEXT NOT NULL
@@ -146,12 +154,18 @@ class Server(ThreadingHTTPServer):
         self.password = password.encode()
         self.token = hmac.new(self.password, b"rent-hjem", sha256).hexdigest()
         with self.db() as db:
+            had_history = db.execute("SELECT 1 FROM sqlite_master WHERE name = 'done'").fetchone()
             db.executescript(SCHEMA)
             columns = [column["name"] for column in db.execute("PRAGMA table_info(tasks)")]
             if "description" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
             if "turn" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN turn TEXT")
+            if not had_history:
+                db.execute(
+                    "INSERT INTO done (task_id, title, who, day)"
+                    " SELECT id, title, last_by, last_done FROM tasks WHERE last_done IS NOT NULL AND last_by IS NOT NULL"
+                )
             db.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES ('calendar', ?)", (secrets.token_urlsafe(24),)
             )
@@ -215,6 +229,13 @@ class Handler(BaseHTTPRequestHandler):
                         "drawings": [dict(row) for row in db.execute("SELECT id, author FROM drawings ORDER BY id DESC")],
                         "faces": {row["name"]: row["icon"] for row in db.execute("SELECT name, icon FROM faces")},
                         "calendar": self.calendar_token(db),
+                        "history": [
+                            dict(row)
+                            for row in db.execute(
+                                "SELECT id, task_id, title, who, day, icon FROM done ORDER BY day DESC, id DESC LIMIT 100"
+                            )
+                        ],
+                        "done_count": db.execute("SELECT COUNT(*) FROM done").fetchone()[0],
                     })
                 case "POST", ["api", "calendar", "reset"]:
                     db.execute("UPDATE settings SET value = ? WHERE key = 'calendar'", (secrets.token_urlsafe(24),))
@@ -234,6 +255,10 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     return reply({})
                 case "DELETE", ["api", "tasks", task_id]:
+                    db.execute(
+                        "UPDATE done SET icon = (SELECT icon FROM tasks WHERE id = ?), task_id = NULL WHERE task_id = ?",
+                        (int(task_id), int(task_id)),
+                    )
                     db.execute("DELETE FROM tasks WHERE id = ?", (int(task_id),))
                     return reply({})
                 case "POST", ["api", "tasks", task_id, "complete"]:
@@ -342,10 +367,15 @@ class Handler(BaseHTTPRequestHandler):
         who, today = data.get("who"), parse_date(data.get("today"))
         if who not in self.server.people:
             raise ValueError("who")
-        task = db.execute("SELECT due, every_days, turn FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        task = db.execute("SELECT title, due, every_days, turn, icon FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not task:
             raise NotFound
-        if task["due"] and not task["every_days"]:
+        once = task["due"] and not task["every_days"]
+        db.execute(
+            "INSERT INTO done (task_id, title, who, day, icon) VALUES (?, ?, ?, ?, ?)",
+            (None if once else task_id, task["title"], who, today.isoformat(), task["icon"] if once else None),
+        )
+        if once:
             db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         else:
             next_due = (today + timedelta(days=task["every_days"])).isoformat() if task["every_days"] else None

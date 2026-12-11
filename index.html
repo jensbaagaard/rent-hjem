@@ -85,6 +85,14 @@ header {
 h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .mark { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 4px; background: var(--accent); }
 .mark .px { width: 11px; height: 11px; scale: 1.6; }
+.mark { position: relative; }
+.mark.spin { animation: spin .6s steps(8); }
+.hat { position: absolute; left: -9px; top: -13px; width: 22px; height: 22px; rotate: -16deg; filter: drop-shadow(1px 1px 0 var(--ink)); pointer-events: none; }
+.mark .hat .px { position: absolute; inset: 0; width: 100%; height: 100%; scale: 1; color: var(--late); }
+.mark .hat .px + .px { color: #fff; }
+.column h2 { position: relative; }
+.pop { position: absolute; left: 30px; top: 9px; color: var(--late); pointer-events: none; animation: pop .7s steps(7) forwards; }
+.pop .px { display: block; }
 
 .key {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -139,7 +147,10 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight:
 }
 .tab:not(:has(.face)) { padding-left: 8px; }
 .tab .face { width: 34px; height: 34px; border-radius: 3px; font-size: 16px; }
+.narrow { display: none; }
 @media (max-width: 30rem) {
+  .wide { display: none; }
+  .narrow { display: inline; }
   .open .tab:has(.face) { padding-right: 3px; }
   .open .tab:has(.face) .who { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
 }
@@ -188,6 +199,31 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight:
 .check { flex: none; width: 44px; min-height: 44px; margin-right: 8px; padding: 0; color: var(--edge); }
 .check:hover { color: var(--ink); }
 .check.done { border-color: var(--ink); background: var(--pick); box-shadow: none; color: var(--ink); translate: 0 2px; }
+.msg.done { align-items: flex-start; }
+.msg.done strong { flex: 1; min-width: 0; padding: 0 8px; font-size: 16px; font-weight: 600; line-height: 40px; overflow-wrap: anywhere; }
+.msg.done .doodle { width: 34px; height: 34px; margin: 3px 6px 3px 0; }
+.stamp {
+  flex: none;
+  display: grid; place-items: center;
+  width: 28px; height: 28px;
+  margin: 6px 6px 6px 0;
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  background: var(--pick);
+}
+.stamp .px { width: 11px; height: 11px; scale: 1.5; }
+.scores { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+.score {
+  display: flex; align-items: center; gap: 8px;
+  min-width: 0;
+  padding: 6px 10px 6px 6px;
+  border: 2px solid var(--tone);
+  border-radius: 6px;
+  background: var(--tint);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.score strong { margin-left: auto; font: 700 30px/1 "Pixelify Sans", ui-monospace, Menlo, monospace; }
 .empty {
   margin-top: 16px;
   padding: 24px 12px;
@@ -275,7 +311,7 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight:
   background: #fff;
   overflow: hidden;
 }
-.small .sheet { width: 204px; }
+.small .sheet { width: 240px; }
 .sheet canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: none; cursor: crosshair; }
 .sheet.texting canvas { cursor: text; }
 .words {
@@ -299,6 +335,9 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight:
   mix-blend-mode: multiply;
   pointer-events: none;
 }
+.strip { grid-column: 1 / -1; display: flex; gap: 4px; }
+.strip > :nth-child(3) { margin-left: auto; }
+.sheet canvas:focus { outline: 0; }
 .palette { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
 .swatch {
   position: relative;
@@ -485,6 +524,8 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
 @keyframes open { from { opacity: 0; translate: 0 12px; } }
 @keyframes arrive { from { opacity: 0; translate: 0 24px; } }
 @keyframes blink { 50% { opacity: .2; } }
+@keyframes spin { to { rotate: 360deg; } }
+@keyframes pop { 0% { scale: 0; } 40% { scale: 1.5; } 100% { scale: 1.2; opacity: 0; } }
 @keyframes shake { 25% { translate: -6px 0; } 75% { translate: 6px 0; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -510,8 +551,9 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
   <div class="chips" id="views" role="group" aria-label="Visning">
     <button type="button" class="key" data-view="list">Liste</button>
     <button type="button" class="key" data-view="today">I dag</button>
-    <button type="button" class="key" data-view="week">Denne uge</button>
-    <button type="button" class="key" data-view="month">Denne måned</button>
+    <button type="button" class="key" data-view="week"><span class="wide">Denne uge</span><span class="narrow">Uge</span></button>
+    <button type="button" class="key" data-view="month"><span class="wide">Denne måned</span><span class="narrow">Måned</span></button>
+    <button type="button" class="key" data-view="done">Klaret</button>
   </div>
   <div id="groups"></div>
 </main>
@@ -715,8 +757,16 @@ const icons = {
   trash: ['...........', '....###....', '.#########.', '...........', '..#######..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#.#.#.#..', '..#######..', '...........'],
   text: ['...........', '.#########.', '.#########.', '....###....', '....###....', '....###....', '....###....', '....###....', '....###....', '...#####...', '...........'],
   turns: ['......#....', '.......#...', '.#########.', '.......#...', '......#....', '...........', '....#......', '...#.......', '.#########.', '...#.......', '....#......'],
+  bucket: ['...........', '....#......', '...#.#.....', '..#...#....', '.#.....#...', '.#######.#.', '..#####.###', '...###..###', '....#....#.', '...........', '...........'],
+  line: ['...........', '.......###.', '.......###.', '.......###.', '......#....', '.....#.....', '....#......', '.###.......', '.###.......', '.###.......', '...........'],
+  box: ['...........', '...........', '.#########.', '.#.......#.', '.#.......#.', '.#.......#.', '.#.......#.', '.#.......#.', '.#########.', '...........', '...........'],
+  circle: ['...........', '....###....', '..##...##..', '..#.....#..', '.#.......#.', '.#.......#.', '.#.......#.', '..#.....#..', '..##...##..', '....###....', '...........'],
+  heart: ['...........', '..##...##..', '.####.####.', '.#########.', '.#########.', '..#######..', '...#####...', '....###....', '.....#.....', '...........', '...........'],
+  hatRed: ['...........', '...........', '......##...', '.....###...', '....#####..', '...######..', '..#######..', '...........', '...........', '...........', '...........'],
+  hatWhite: ['...........', '........##.', '........##.', '...........', '...........', '...........', '...........', '.#########.', '.#########.', '...........', '...........'],
   camera: ['...........', '...###.....', '.#########.', '.#########.', '.###...###.', '.##.....##.', '.##.....##.', '.###...###.', '.#########.', '.#########.', '...........'],
 };
+icons.redo = icons.undo.map(row => [...row].reverse().join(''));
 
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -736,7 +786,7 @@ let editing = null;
 let share = 'together';
 let turnWho = null;
 let onlyMine = localStorage.getItem('onlyMine') === '1';
-const views = ['list', 'today', 'week', 'month'];
+const views = ['list', 'today', 'week', 'month', 'done'];
 let view = views.includes(localStorage.getItem('view')) ? localStorage.getItem('view') : 'list';
 let landed = null;
 let drag = null;
@@ -779,9 +829,7 @@ const columns = () => {
     { label: second, short: second, who: [second] },
   ];
 };
-const columnOf = task => task.turn
-  ? Math.max(0, columns().findIndex(column => String(column.who) === String([task.turn])))
-  : Math.max(0, columns().findIndex(column => String(column.who) === String(task.assignees)));
+const columnOf = task => Math.max(0, columns().findIndex(column => String(column.who) === String(task.assignees)));
 const isMine = task => task.turn ? task.turn === me : task.assignees.includes(me);
 const turnsMark = () => el('span', { className: 'turns', title: 'På skift' }, icon('turns'));
 const partnerOf = name => state.people.find(other => other !== name);
@@ -823,16 +871,19 @@ function ask(question) {
 
 const confetti = { pieces: [], running: false };
 
-function burst() {
+function burst(hearts = false, count = 70) {
   if (calm.matches) return;
-  const colors = ['#f47b20', '#ffd84a', '#2b6fdb', '#d1336b', '#7648c9'];
-  for (let i = 0; i < 70; i++) {
+  const now = new Date();
+  hearts ||= now.getMonth() === 1 && now.getDate() === 14;
+  const colors = hearts ? ['#d1336b', '#cf2f2f', '#f47b20'] : ['#f47b20', '#ffd84a', '#2b6fdb', '#d1336b', '#7648c9'];
+  for (let i = 0; i < count; i++) {
     confetti.pieces.push({
       x: innerWidth / 2,
       y: innerHeight / 2,
       vx: (Math.random() - .5) * 20,
       vy: -4 - Math.random() * 14,
       color: colors[i % colors.length],
+      hearts,
     });
   }
   const canvas = $('#confetti');
@@ -848,18 +899,28 @@ function burst() {
 function fall() {
   const canvas = $('#confetti');
   const ctx = canvas.getContext('2d');
+  const heart = ['.##.##.', '#######', '#######', '.#####.', '..###..', '...#...'];
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  confetti.pieces = confetti.pieces.filter(piece => piece.y < innerHeight + 12);
+  confetti.pieces = confetti.pieces.filter(piece => piece.y < innerHeight + 24);
   for (const piece of confetti.pieces) {
     piece.vy += .5;
     piece.x += piece.vx;
     piece.y += piece.vy;
+    const x = Math.round(piece.x / 6) * 6;
+    const y = Math.round(piece.y / 6) * 6;
     ctx.fillStyle = piece.color;
-    ctx.fillRect(Math.round(piece.x / 6) * 6, Math.round(piece.y / 6) * 6, 6, 6);
+    if (!piece.hearts) ctx.fillRect(x, y, 6, 6);
+    else heart.forEach((cells, line) => [...cells].forEach((cell, column) => cell === '#' && ctx.fillRect(x + column * 3, y + line * 3, 3, 3)));
   }
   if (confetti.pieces.length) return requestAnimationFrame(fall);
   confetti.running = false;
   canvas.hidePopover();
+}
+
+function pop(node) {
+  const heart = el('span', { className: 'pop', ariaHidden: 'true' }, icon('heart'));
+  node.append(heart);
+  setTimeout(() => heart.remove(), 700);
 }
 
 async function api(method, path, body) {
@@ -917,6 +978,7 @@ const dayTitle = due => {
   const days = daysUntil(due);
   return days === 0 ? 'I dag'
     : days === 1 ? 'I morgen'
+    : days === -1 ? 'I går'
     : new Date(`${due}T12:00`).toLocaleDateString('da-DK', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 const emptyNotes = {
@@ -927,6 +989,7 @@ const emptyNotes = {
 };
 
 function paintList() {
+  if (view === 'done') return paintHistory();
   const tasks = onlyMine ? state.tasks.filter(isMine) : state.tasks;
   let groups;
   if (view === 'list') {
@@ -958,6 +1021,38 @@ function paintList() {
   }
 }
 
+function paintHistory() {
+  const entries = onlyMine ? state.history.filter(entry => entry.who === me) : state.history;
+  const monday = inDays(-((new Date().getDay() + 6) % 7));
+  const thisWeek = state.history.filter(entry => entry.day >= monday);
+  const days = [...new Set(entries.map(entry => entry.day))];
+  $('#groups').replaceChildren(
+    el('section', {},
+      el('h2', { className: 'label' }, 'Denne uge', el('span', { className: 'n' }, thisWeek.length)),
+      el('div', { className: 'scores' }, state.people.map((name, index) => el('p', { className: `score p${index}` },
+        face(name), name, el('strong', {}, thisWeek.filter(entry => entry.who === name).length)))),
+      el('p', { className: 'note' }, `I alt ${state.done_count} ${state.done_count === 1 ? 'opgave' : 'opgaver'} klaret.`)),
+    ...days.map(day => {
+      const matching = entries.filter(entry => entry.day === day);
+      return el('section', {},
+        el('h2', { className: 'label' }, dayTitle(day), el('span', { className: 'n' }, matching.length)),
+        matching.map(doneRow));
+    }));
+  if (!entries.length) {
+    $('#groups').append(el('p', { className: 'empty' }, 'Intet klaret endnu. Sæt flueben ved en opgave, så dukker den op her.'));
+  }
+}
+
+function doneRow(entry) {
+  const index = state.people.indexOf(entry.who);
+  const doodle = entry.icon ?? state.tasks.find(task => task.id === entry.task_id)?.icon;
+  return el('article', { className: `msg done c${[1, 3][index] ?? 0}` },
+    el('span', { className: 'tab' }, index < 0 ? entry.who : [face(entry.who), entry.who]),
+    el('strong', {}, entry.title),
+    doodle && el('img', { className: 'doodle', src: doodle, alt: '' }),
+    el('span', { className: 'stamp', title: 'Klaret' }, icon('check')));
+}
+
 function row(task) {
   const index = columnOf(task);
   const check = el('button', {
@@ -983,7 +1078,8 @@ function paintBoard() {
   $('#columns').replaceChildren(...columns().map((column, index) => {
     const tasks = state.tasks.filter(task => columnOf(task) === index);
     return el('section', { className: `column c${index}`, dataset: { column: index } },
-      el('h2', {}, faces(index), column.label, el('span', { className: 'n' }, tasks.length)),
+      el('h2', index === 2 ? { onclick: event => pop(event.currentTarget) } : {},
+        faces(index), column.label, el('span', { className: 'n' }, tasks.length)),
       tasks.map(card),
       !tasks.length && el('p', { className: 'note' }, 'Slip et kort her'));
   }));
@@ -1006,7 +1102,7 @@ function card(task) {
     oncontextmenu: event => event.preventDefault(),
   },
     task.icon && el('img', { className: 'doodle', src: task.icon, alt: '', draggable: false }),
-    el('div', {}, el('strong', {}, task.title), el('small', {}, frequency(task), task.turn && [' · ', turnsMark(), ' på skift'])),
+    el('div', {}, el('strong', {}, task.title), el('small', {}, frequency(task), task.turn && [' · ', turnsMark(), ` ${task.turn} har tur`])),
     task.due && daysUntil(task.due) < 0 && el('span', { className: 'flag', title: 'Forsinket' }, '!'));
   return node;
 }
@@ -1058,11 +1154,9 @@ function grab(event, node, task) {
     const index = released.type === 'pointerup' && over ? Number(over.dataset.column) : null;
     if (index === null || index === columnOf(task)) return;
     const target = columns()[index];
-    const turn = task.turn && target.who.length === 1 ? target.who[0] : null;
     landed = task.id;
-    await api('PUT', `/api/tasks/${task.id}`, { ...task, assignees: target.who, turn });
-    toast(turn ? `${turn} har nu tur til “${task.title}”`
-      : target.who.length ? `${target.label} har nu “${task.title}”` : `“${task.title}” har ingen ansvarlig`);
+    await api('PUT', `/api/tasks/${task.id}`, { ...task, assignees: target.who, turn: null });
+    toast(target.who.length ? `${target.label} har nu “${task.title}”` : `“${task.title}” har ingen ansvarlig`);
     load();
   };
   addEventListener('pointermove', move);
@@ -1110,10 +1204,16 @@ async function complete(task, button) {
 }
 
 async function reward(task, drawing) {
+  const count = state.done_count;
+  const milestone = count === 10 || count === 25 || (count > 0 && count % 50 === 0);
+  const hour = new Date().getHours();
+  const allDone = task.due && daysUntil(task.due) <= 0 && !state.tasks.some(other => other.due && daysUntil(other.due) <= 0);
+  $('#rewardHeading').textContent = milestone ? `Opgave nr. ${count}!` : hour < 5 ? 'Natteravn!' : hour < 8 ? 'Morgenfrisk!' : 'Klaret!';
   $('#rewardTask').replaceChildren(
     el('strong', {}, task.title),
     !task.due ? 'Klar til næste gang.' : task.every_days ? `Næste gang ${dueLabel(task.every_days)}.` : 'Opgaven er væk fra listen.',
-    task.turn && (task.due && !task.every_days ? '' : ` Næste tur: ${partnerOf(me)}.`));
+    task.turn && !(task.due && !task.every_days) ? ` Næste tur: ${partnerOf(me)}.` : '',
+    allDone ? ' Alt for i dag er klaret!' : '');
   $('#rewardLetter').hidden = !drawing;
   $('#rewardHint').hidden = Boolean(drawing);
   if (drawing) {
@@ -1127,19 +1227,40 @@ async function reward(task, drawing) {
     $('#rewardHint').textContent = `${partner()} har ikke tegnet noget til dig endnu.`;
   }
   $('#reward').showModal();
-  burst();
+  burst(/<3|♥|kys|kram/i.test(task.title), milestone ? 210 : 70);
 }
 
 function sketchpad(root, side, label, widths, start) {
   const inks = { Sort: '#26272e', Rød: '#cf2f2f', Orange: '#f47b20', Gul: '#ffd84a', Grøn: '#2e9e5b', Blå: '#2b6fdb', Pink: '#d1336b', Brun: '#8a5a3c', Hud: '#f2c9a1' };
-  const canvas = el('canvas', { width: side, height: side, role: 'img', ariaLabel: label });
+  const modes = {
+    pen: ['Blyant', 'pencil'],
+    erase: ['Viskelæder', 'eraser'],
+    bucket: ['Fyld', 'bucket'],
+    line: ['Linje', 'line'],
+    box: ['Firkant', 'box'],
+    circle: ['Cirkel', 'circle'],
+    text: ['Skriv tekst', 'text'],
+  };
+  const keys = /Mac|iP/.test(navigator.platform) ? ['⌘Z', '⇧⌘Z'] : ['Ctrl+Z', 'Ctrl+Shift+Z'];
+  const canvas = el('canvas', { width: side, height: side, role: 'img', ariaLabel: label, tabIndex: -1 });
   const ctx = canvas.getContext('2d');
   const sheet = el('div', { className: 'sheet' }, canvas);
+  const shapes = {
+    line: (x0, y0, x1, y1) => {
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+    },
+    box: (x0, y0, x1, y1) => ctx.rect(x0, y0, x1 - x0, y1 - y0),
+    circle: (x0, y0, x1, y1) => ctx.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, 0, 0, Math.PI * 2),
+  };
   const undoStack = [];
+  const redoStack = [];
   let color = inks.Sort;
   let width = widths[start];
   let mode = 'pen';
   let last = null;
+  let origin = null;
+  let base = null;
   let words = null;
 
   const wipe = () => {
@@ -1148,9 +1269,19 @@ function sketchpad(root, side, label, widths, start) {
     pad.blank = true;
     pad.photo = false;
   };
+  const capture = () => ({ pixels: ctx.getImageData(0, 0, side, side), blank: pad.blank, photo: pad.photo });
   const snapshot = () => {
-    undoStack.push({ pixels: ctx.getImageData(0, 0, side, side), blank: pad.blank });
+    undoStack.push(capture());
     if (undoStack.length > 12) undoStack.shift();
+    redoStack.length = 0;
+  };
+  const step = (from, to) => {
+    const saved = from.pop();
+    if (!saved) return;
+    to.push(capture());
+    ctx.putImageData(saved.pixels, 0, 0);
+    pad.blank = saved.blank;
+    pad.photo = saved.photo;
   };
   const pad = {
     canvas,
@@ -1159,7 +1290,7 @@ function sketchpad(root, side, label, widths, start) {
     reset() {
       words?.remove();
       words = null;
-      undoStack.length = 0;
+      undoStack.length = redoStack.length = 0;
       wipe();
     },
     show(image, photo = false) {
@@ -1171,37 +1302,61 @@ function sketchpad(root, side, label, widths, start) {
       pad.photo = photo;
     },
   };
+  const stroke = draw => {
+    ctx.strokeStyle = mode === 'erase' ? '#fff' : color;
+    ctx.lineWidth = width;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    draw();
+    ctx.stroke();
+  };
+  const flood = ([x, y]) => {
+    const image = ctx.getImageData(0, 0, side, side);
+    const { data } = image;
+    const first = Math.min(side - 1, Math.max(0, Math.floor(y))) * side + Math.min(side - 1, Math.max(0, Math.floor(x)));
+    const target = [data[first * 4], data[first * 4 + 1], data[first * 4 + 2]];
+    const paint = [1, 3, 5].map(at => parseInt(color.slice(at, at + 2), 16));
+    const visited = new Uint8Array(side * side);
+    const stack = [first];
+    const visit = spot => {
+      if (visited[spot]) return;
+      visited[spot] = 1;
+      const at = spot * 4;
+      if (Math.abs(data[at] - target[0]) <= 60 && Math.abs(data[at + 1] - target[1]) <= 60 && Math.abs(data[at + 2] - target[2]) <= 60) stack.push(spot);
+      else data.set(paint, at);
+    };
+    visited[first] = 1;
+    while (stack.length) {
+      const spot = stack.pop();
+      const column = spot % side;
+      data.set(paint, spot * 4);
+      if (spot >= side) visit(spot - side);
+      if (spot < side * (side - 1)) visit(spot + side);
+      if (column) visit(spot - 1);
+      if (column < side - 1) visit(spot + 1);
+    }
+    ctx.putImageData(image, 0, 0);
+  };
 
-  const tool = (name, pixels, onclick) => el('button', { type: 'button', className: 'tool', ariaLabel: name, onclick }, icon(pixels));
-  const pencil = tool('Blyant', 'pencil', () => {
-    mode = 'pen';
+  const tool = (name, pixels, onclick, title = name) => el('button', { type: 'button', className: 'tool', ariaLabel: name, title, onclick }, icon(pixels));
+  const modeButtons = Object.entries(modes).map(([name, [text, pixels]]) => tool(text, pixels, () => {
+    mode = name;
+    if (mode === 'text') document.fonts.load(`${textSize()}px Chewy`);
     mark();
-  });
-  const eraser = tool('Viskelæder', 'eraser', () => {
-    mode = 'erase';
-    mark();
-  });
-  const writer = tool('Skriv tekst', 'text', () => {
-    mode = 'text';
-    document.fonts.load(`${textSize()}px Chewy`);
-    mark();
-  });
+  }));
   const sizes = widths.map((size, index) => el('button', {
     type: 'button',
     className: 'tool dot',
     style: `--dot:${6 + index * 8}px`,
     ariaLabel: index ? 'Tyk streg' : 'Tynd streg',
+    title: index ? 'Tyk streg' : 'Tynd streg',
     onclick: () => {
       width = size;
       mark();
     },
   }));
-  const undo = tool('Fortryd', 'undo', () => {
-    const previous = undoStack.pop();
-    if (!previous) return;
-    ctx.putImageData(previous.pixels, 0, 0);
-    pad.blank = previous.blank;
-  });
+  const undo = tool('Fortryd', 'undo', () => step(undoStack, redoStack), `Fortryd (${keys[0]})`);
+  const redo = tool('Gentag', 'redo', () => step(redoStack, undoStack), `Gentag (${keys[1]})`);
   const clear = tool('Ryd tegningen', 'trash', () => {
     snapshot();
     wipe();
@@ -1223,9 +1378,7 @@ function sketchpad(root, side, label, widths, start) {
   };
   const mark = () => {
     const own = !Object.values(inks).includes(color);
-    pencil.ariaPressed = String(mode === 'pen');
-    eraser.ariaPressed = String(mode === 'erase');
-    writer.ariaPressed = String(mode === 'text');
+    modeButtons.forEach((button, index) => button.ariaPressed = String(Object.keys(modes)[index] === mode));
     sheet.classList.toggle('texting', mode === 'text');
     if (words) words.style.fontSize = `${textSize() * scale()}px`;
     sizes.forEach((button, index) => button.ariaPressed = String(widths[index] === width));
@@ -1297,37 +1450,61 @@ function sketchpad(root, side, label, widths, start) {
     wasWriting = Boolean(words);
     if (mode === 'text') return;
     if (!event.isPrimary || event.button) return;
+    canvas.focus({ preventScroll: true });
     canvas.setPointerCapture(event.pointerId);
+    if (mode in shapes) {
+      origin = point(event);
+      return;
+    }
     snapshot();
+    pad.blank = false;
+    if (mode === 'bucket') return flood(point(event));
     last = point(event);
     ctx.fillStyle = mode === 'erase' ? '#fff' : color;
     ctx.beginPath();
     ctx.arc(...last, width / 2, 0, Math.PI * 2);
     ctx.fill();
-    pad.blank = false;
   };
   canvas.onpointermove = event => {
-    if (!last || !event.isPrimary) return;
+    if (!event.isPrimary) return;
+    if (origin) {
+      if (!base) {
+        snapshot();
+        base = undoStack.at(-1).pixels;
+      }
+      ctx.putImageData(base, 0, 0);
+      stroke(() => shapes[mode](...origin, ...point(event)));
+      pad.blank = false;
+      return;
+    }
+    if (!last) return;
     const samples = event.getCoalescedEvents?.() ?? [];
     for (const sample of samples.length ? samples : [event]) {
       const next = point(sample);
-      ctx.strokeStyle = mode === 'erase' ? '#fff' : color;
-      ctx.lineWidth = width;
-      ctx.lineCap = ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(...last);
-      ctx.lineTo(...next);
-      ctx.stroke();
+      stroke(() => {
+        ctx.moveTo(...last);
+        ctx.lineTo(...next);
+      });
       last = next;
     }
   };
   canvas.onpointerup = canvas.onpointercancel = () => {
-    last = null;
+    last = origin = base = null;
   };
+  document.addEventListener('keydown', event => {
+    const key = event.key.toLowerCase();
+    if (!(event.metaKey || event.ctrlKey) || (key !== 'z' && key !== 'y')) return;
+    if (event.target.matches?.('textarea, input:not([type=radio], [type=color], [type=file])')) return;
+    const dialog = [...document.querySelectorAll('dialog[open]')].at(-1);
+    if (!canvas.offsetParent || (dialog && !dialog.contains(canvas))) return;
+    event.preventDefault();
+    (key === 'y' || event.shiftKey ? redo : undo).click();
+  });
 
   root.append(
-    el('div', { className: 'tools' }, pencil, eraser, writer, sizes, undo, clear),
+    el('div', { className: 'tools' }, modeButtons),
     sheet,
+    el('div', { className: 'strip' }, sizes, undo, redo, clear),
     el('div', { className: 'palette' }, swatches, custom),
   );
   wipe();
@@ -1424,7 +1601,7 @@ function openTask(task = null) {
   $('#taskHeading').textContent = task ? 'Redigér opgave' : 'Ny opgave';
   $('#deleteTask').hidden = !task;
   $('#whoPicker').replaceChildren(...columns().map((column, index) => el('label', { className: `choice c${index}` },
-    el('input', { type: 'radio', name: 'who', value: index, checked: index === (task?.turn ? 2 : task ? columnOf(task) : 0) }),
+    el('input', { type: 'radio', name: 'who', value: index, checked: index === (task ? columnOf(task) : 0) }),
     el('span', {}, column.who.length ? faces(index) : el('span', { className: 'face', ariaHidden: 'true' }, '?')),
     el('span', {}, column.short))));
   share = task?.turn ? 'turns' : 'together';
@@ -1617,6 +1794,34 @@ function markListChips() {
   $$('#views button').forEach(chip => chip.ariaPressed = String(chip.dataset.view === view));
 }
 markListChips();
+
+const secret = 'arrowup,arrowup,arrowdown,arrowdown,arrowleft,arrowright,arrowleft,arrowright,b,a';
+const recent = [];
+const found = text => {
+  toast(text);
+  burst(true, 140);
+};
+document.addEventListener('keydown', event => {
+  recent.push(event.key.toLowerCase());
+  if (recent.length > 10) recent.shift();
+  if (recent.join() !== secret) return;
+  recent.length = 0;
+  found('Hemmelig kode fundet!');
+});
+const logo = { taps: 0, timer: 0 };
+$('h1').onclick = () => {
+  clearTimeout(logo.timer);
+  logo.timer = setTimeout(() => logo.taps = 0, 1500);
+  if (++logo.taps < 5) return;
+  logo.taps = 0;
+  $('.mark').classList.add('spin');
+  found('Du fandt hjertet!');
+};
+$('.mark').onanimationend = () => $('.mark').classList.remove('spin');
+if (new Date().getMonth() === 11 && new Date().getDate() <= 26) {
+  $('.mark').append(el('span', { className: 'hat', ariaHidden: 'true' }, icon('hatRed'), icon('hatWhite')));
+}
+console.log('%c♥ Rent Hjem', 'font: 700 18px monospace; color: #d1336b');
 
 function show(tab) {
   $$('nav [data-tab]').forEach(button => button.ariaPressed = String(button.dataset.tab === tab));

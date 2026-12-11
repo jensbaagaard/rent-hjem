@@ -4,7 +4,7 @@ A chore app for two: schedule cleaning tasks, hand them to each other on a board
 
 Python standard library and SQLite only. No packages to install, no build step.
 
-A task is one of three kinds: once (gone when done), fixed interval (due again N days after it was done), or as needed (no date, stays on the list and shows who did it last).
+A task is one of three kinds: once (gone when done), fixed interval (due again N days after it was done), or as needed (no date, stays on the list and shows who did it last). Everything that gets done is kept in a history, shown under "Klaret" on the task tab.
 
 ## Run locally
 

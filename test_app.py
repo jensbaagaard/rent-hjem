@@ -156,6 +156,84 @@ class AppTest(unittest.TestCase):
         _, state = self.call("GET", "/api/state")
         self.assertEqual((state["tasks"][0]["title"], state["tasks"][0]["description"]), ("Vaske tøj", ""))
 
+    def test_completed_task_is_added_to_the_history(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Støvsuge", "assignees": ["Anna"], "due": "2026-12-01", "every_days": 7}
+        )
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        [entry] = state["history"]
+        self.assertEqual((entry["title"], entry["who"], entry["day"]), ("Støvsuge", "Jens", "2026-12-10"))
+
+    def test_one_off_task_stays_in_the_history_with_its_drawing_after_it_is_gone(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Pudse vinduer", "assignees": [], "due": "2026-12-10", "icon": ICON}
+        )
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"], [])
+        self.assertEqual((state["history"][0]["title"], state["history"][0]["icon"]), ("Pudse vinduer", ICON))
+
+    def test_deleted_task_stays_in_the_history_with_its_drawing(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Vande planterne", "assignees": [], "due": None, "icon": ICON}
+        )
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        self.call("DELETE", f"/api/tasks/{task['id']}")
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(
+            (state["history"][0]["title"], state["history"][0]["icon"], state["history"][0]["task_id"]),
+            ("Vande planterne", ICON, None),
+        )
+
+    def test_history_lists_the_newest_first(self):
+        _, first = self.call("POST", "/api/tasks", {"title": "Vaske tøj", "assignees": [], "due": None})
+        _, second = self.call("POST", "/api/tasks", {"title": "Tømme opvaskeren", "assignees": [], "due": None})
+
+        self.call("POST", f"/api/tasks/{first['id']}/complete", {"who": "Jens", "today": "2026-12-09"})
+        self.call("POST", f"/api/tasks/{second['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual([entry["title"] for entry in state["history"]], ["Tømme opvaskeren", "Vaske tøj"])
+
+    def test_everything_that_has_been_done_is_counted(self):
+        _, task = self.call("POST", "/api/tasks", {"title": "Vaske tøj", "assignees": [], "due": None})
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2026-12-09"})
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Anna", "today": "2026-12-10"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["done_count"], 2)
+
+    def test_tasks_done_before_the_history_existed_start_it_with_their_last_completion(self):
+        self.server.shutdown()
+        self.server.server_close()
+        path = f"{self.directory.name}/old.db"
+        old = sqlite3.connect(path)
+        old.execute(
+            "CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT NOT NULL, assignees TEXT NOT NULL,"
+            " due TEXT, every_days INTEGER, icon TEXT, last_done TEXT, last_by TEXT)"
+        )
+        old.execute(
+            "INSERT INTO tasks (title, assignees, last_done, last_by) VALUES ('Vaske tøj', '[]', '2026-12-01', 'Anna')"
+        )
+        old.commit()
+        old.close()
+
+        self.server = Server(("127.0.0.1", 0), path, "hemmeligt", ["Jens", "Anna"])
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.call("POST", "/api/login", {"password": "hemmeligt"})
+
+        _, state = self.call("GET", "/api/state")
+        [entry] = state["history"]
+        self.assertEqual((entry["title"], entry["who"], entry["day"]), ("Vaske tøj", "Anna", "2026-12-01"))
+
     def test_shared_task_passes_to_the_partner_when_completed(self):
         _, task = self.call(
             "POST", "/api/tasks",
