@@ -212,18 +212,6 @@ h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight:
   background: var(--pick);
 }
 .stamp .px { width: 11px; height: 11px; scale: 1.5; }
-.scores { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-.score {
-  display: flex; align-items: center; gap: 8px;
-  min-width: 0;
-  padding: 6px 10px 6px 6px;
-  border: 2px solid var(--tone);
-  border-radius: 6px;
-  background: var(--tint);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.score strong { margin-left: auto; font: 700 30px/1 "Pixelify Sans", ui-monospace, Menlo, monospace; }
 .empty {
   margin-top: 16px;
   padding: 24px 12px;
@@ -1023,21 +1011,13 @@ function paintList() {
 
 function paintHistory() {
   const entries = onlyMine ? state.history.filter(entry => entry.who === me) : state.history;
-  const monday = inDays(-((new Date().getDay() + 6) % 7));
-  const thisWeek = state.history.filter(entry => entry.day >= monday);
   const days = [...new Set(entries.map(entry => entry.day))];
-  $('#groups').replaceChildren(
-    el('section', {},
-      el('h2', { className: 'label' }, 'Denne uge', el('span', { className: 'n' }, thisWeek.length)),
-      el('div', { className: 'scores' }, state.people.map((name, index) => el('p', { className: `score p${index}` },
-        face(name), name, el('strong', {}, thisWeek.filter(entry => entry.who === name).length)))),
-      el('p', { className: 'note' }, `I alt ${state.done_count} ${state.done_count === 1 ? 'opgave' : 'opgaver'} klaret.`)),
-    ...days.map(day => {
-      const matching = entries.filter(entry => entry.day === day);
-      return el('section', {},
-        el('h2', { className: 'label' }, dayTitle(day), el('span', { className: 'n' }, matching.length)),
-        matching.map(doneRow));
-    }));
+  $('#groups').replaceChildren(...days.map(day => {
+    const matching = entries.filter(entry => entry.day === day);
+    return el('section', {},
+      el('h2', { className: 'label' }, dayTitle(day), el('span', { className: 'n' }, matching.length)),
+      matching.map(doneRow));
+  }));
   if (!entries.length) {
     $('#groups').append(el('p', { className: 'empty' }, 'Intet klaret endnu. Sæt flueben ved en opgave, så dukker den op her.'));
   }
