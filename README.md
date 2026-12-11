@@ -1,4 +1,4 @@
-# Rent Hjem
+# Hjem<3
 
 A chore app for two: schedule cleaning tasks, hand them to each other on a board, see what is overdue, and get one of your partner's drawings as a reward when you finish a task.
 

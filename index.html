@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#dcdde1">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Rent Hjem">
-<title>Rent Hjem</title>
+<meta name="apple-mobile-web-app-title" content="Hjem&lt;3">
+<title>Hjem&lt;3</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -2 15 15' shape-rendering='crispEdges'%3E%3Crect x='-2' y='-2' width='15' height='15' fill='%23f47b20'/%3E%3Cpath fill='%2326272e' d='M9 2h2v1h-2zM8 3h2v1h-2zM7 4h2v1h-2zM0 5h1v1h-1zM6 5h2v1h-2zM0 6h2v1h-2zM5 6h2v1h-2zM1 7h2v1h-2zM4 7h2v1h-2zM2 8h3v1h-3zM3 9h1v1h-1z'/%3E%3C/svg%3E">
 <style>
 @font-face {
@@ -524,7 +524,7 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
 </head>
 <body>
 <header>
-  <h1><span class="mark"><i data-icon="check"></i></span>Rent Hjem</h1>
+  <h1><span class="mark"><i data-icon="check"></i></span>Hjem&lt;3</h1>
   <button type="button" id="meButton" class="key me" aria-label="Din profil"></button>
 </header>
 
@@ -677,7 +677,7 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
 
 <dialog id="login" aria-labelledby="loginHeading">
   <form id="loginForm">
-    <h2 class="title" id="loginHeading">Rent Hjem</h2>
+    <h2 class="title" id="loginHeading">Hjem&lt;3</h2>
     <div class="body">
       <label class="field"><span>Kodeord</span>
         <input name="password" type="password" required autocomplete="current-password">
@@ -1801,7 +1801,7 @@ $('.mark').onanimationend = () => $('.mark').classList.remove('spin');
 if (new Date().getMonth() === 11 && new Date().getDate() <= 26) {
   $('.mark').append(el('span', { className: 'hat', ariaHidden: 'true' }, icon('hatRed'), icon('hatWhite')));
 }
-console.log('%c♥ Rent Hjem', 'font: 700 18px monospace; color: #d1336b');
+console.log('%c♥ Hjem<3', 'font: 700 18px monospace; color: #d1336b');
 
 function show(tab) {
   $$('nav [data-tab]').forEach(button => button.ariaPressed = String(button.dataset.tab === tab));

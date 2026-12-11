@@ -104,7 +104,7 @@ def calendar(tasks, name, today):
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//Rent Hjem//DA",
+        "PRODID:-//Hjem<3//DA",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
         f"X-WR-CALNAME:{ics_text(name)}",
@@ -309,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
         who = feeds[feed]
         if who:
             tasks = [task for task in tasks if (task["turn"] == who if task["turn"] else who in task["assignees"])]
-        name = f"Rent Hjem: {who}" if who else "Rent Hjem"
+        name = f"Hjem<3: {who}" if who else "Hjem<3"
         return 200, calendar(tasks, name, local_today()), "text/calendar; charset=utf-8", {"Cache-Control": "no-cache"}
 
     def authed(self):
