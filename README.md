@@ -2,6 +2,8 @@
 
 A chore app for two: schedule cleaning tasks, hand them to each other on a board, see what is overdue, and get one of your partner's drawings as a reward when you finish a task.
 
+The first time you open it, it asks for your two names. You each get half of the heart: the first becomes `Jens<2`, the second becomes `Lilla3<`.
+
 Python standard library and SQLite only. No packages to install, no build step.
 
 A task is one of three kinds: once (gone when done), fixed interval (due again N days after it was done), or as needed (no date, stays on the list and shows who did it last). Everything that gets done is kept in a history, shown under "Klaret" on the task tab.
@@ -12,9 +14,7 @@ A task is one of three kinds: once (gone when done), fixed interval (due again N
 python3 app.py
 ```
 
-Open http://localhost:8000. Data is stored in `data/app.db`.
-
-Without settings the names are `Jens<2` and `Lilla3<` and the password is `blibblab`. To use others: `PASSWORD=hemmeligt PEOPLE='Jens<2,Lilla3<' python3 app.py`.
+Open http://localhost:8000, log in with the password (`blibblab` without settings) and type your two names. To use another password: `PASSWORD=hemmeligt python3 app.py`. Data is stored in `data/app.db`.
 
 ## Deploy on the droplet
 
@@ -22,7 +22,7 @@ Without settings the names are `Jens<2` and `Lilla3<` and the password is `blibb
 rsync -a --exclude data --exclude .env ./ droplet:rent-hjem/
 ssh droplet
 cd rent-hjem
-cp .env.example .env    # optional: set PASSWORD and the two names in PEOPLE
+cp .env.example .env    # set PASSWORD
 docker compose up -d --build
 ```
 
@@ -67,12 +67,12 @@ python3 -m unittest
 | Variable   | Meaning                                              |
 |------------|------------------------------------------------------|
 | `PASSWORD` | The shared household password (default `blibblab`)   |
-| `PEOPLE`   | Exactly two names, comma-separated (default `Jens<2,Lilla3<`) |
+| `PEOPLE`   | Exactly two names, comma-separated. Skips the question and overrules the names already in the home |
 | `PORT`     | Port to listen on (default `8000`)                   |
 | `HOST`     | Address to bind (default `127.0.0.1`, `0.0.0.0` in Docker) |
 | `DB`       | Path to the SQLite file (default `data/app.db`)      |
 
-Renaming a person in `PEOPLE` later detaches their tasks, drawings and face, which are stored by name.
+The names are asked for once and then kept in the database; the question only comes back if the home is still empty. Renaming a person afterwards, with `PEOPLE`, detaches their tasks, drawings and face, which are stored by name.
 
 ## Font
 

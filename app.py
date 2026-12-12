@@ -19,6 +19,9 @@ IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 ICON_PREFIX = "data:image/png;base64,"
 MAX_ICON = 500_000
 MAX_DESCRIPTION = 2000
+MAX_NAME = 20
+HEARTS = ("<2", "3<")
+ORIGINAL_PEOPLE = ["Jens" + HEARTS[0], "Lilla" + HEARTS[1]]
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY,
@@ -64,6 +67,22 @@ class NotFound(Exception):
 
 def reply(data, status=200, headers=None):
     return status, json.dumps(data).encode(), "application/json", headers or {}
+
+
+def clean_name(value):
+    if not isinstance(value, str):
+        raise ValueError("name")
+    name = " ".join(value.split())
+    for heart in HEARTS:
+        name = name.removesuffix(heart).strip()
+    if not 0 < len(name) <= MAX_NAME:
+        raise ValueError("name")
+    return name
+
+
+def has_data(db):
+    tables = ("tasks", "done", "faces", "drawings")
+    return any(db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() for table in tables)
 
 
 def clean_icon(value):
@@ -147,10 +166,10 @@ def parse_date(value):
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, address, db_path, password, people):
+    def __init__(self, address, db_path, password, people=None):
         super().__init__(address, Handler)
         self.db_path = db_path
-        self.people = people
+        self.pinned = people
         self.password = password.encode()
         self.token = hmac.new(self.password, b"rent-hjem", sha256).hexdigest()
         with self.db() as db:
@@ -169,6 +188,17 @@ class Server(ThreadingHTTPServer):
             db.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES ('calendar', ?)", (secrets.token_urlsafe(24),)
             )
+            if people is None and not self.people(db) and has_data(db):
+                self.name_people(db, ORIGINAL_PEOPLE)
+
+    def people(self, db):
+        if self.pinned:
+            return self.pinned
+        row = db.execute("SELECT value FROM settings WHERE key = 'people'").fetchone()
+        return json.loads(row["value"]) if row else []
+
+    def name_people(self, db, people):
+        db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('people', ?)", (json.dumps(people),))
 
     @contextmanager
     def db(self):
@@ -219,9 +249,11 @@ class Handler(BaseHTTPRequestHandler):
             return reply({"error": "unauthorized"}, 401)
         with app.db() as db:
             match target:
+                case "POST", ["api", "setup"]:
+                    return self.set_names(db)
                 case "GET", ["api", "state"]:
                     return reply({
-                        "people": app.people,
+                        "people": app.people(db),
                         "tasks": [
                             {**dict(row), "assignees": json.loads(row["assignees"])}
                             for row in db.execute("SELECT * FROM tasks ORDER BY due IS NULL, due, id")
@@ -244,14 +276,14 @@ class Handler(BaseHTTPRequestHandler):
                     cursor = db.execute(
                         "INSERT INTO tasks (title, assignees, due, every_days, icon, description, turn)"
                         " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        self.task_fields(),
+                        self.task_fields(db),
                     )
                     return reply({"id": cursor.lastrowid})
                 case "PUT", ["api", "tasks", task_id]:
                     db.execute(
                         "UPDATE tasks SET title = ?, assignees = ?, due = ?, every_days = ?, icon = ?, description = ?, turn = ?"
                         " WHERE id = ?",
-                        (*self.task_fields(), int(task_id)),
+                        (*self.task_fields(db), int(task_id)),
                     )
                     return reply({})
                 case "DELETE", ["api", "tasks", task_id]:
@@ -266,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
                 case "PUT", ["api", "faces"]:
                     data = self.json_body()
                     who, icon = data.get("who"), clean_icon(data.get("icon"))
-                    if who not in app.people:
+                    if who not in app.people(db):
                         raise ValueError("who")
                     if icon:
                         db.execute("INSERT OR REPLACE INTO faces (name, icon) VALUES (?, ?)", (who, icon))
@@ -277,7 +309,7 @@ class Handler(BaseHTTPRequestHandler):
                     author = parse_qs(url.query).get("author", [""])[0]
                     image = self.body()
                     mime = next((mime for magic, mime in IMAGE_TYPES.items() if image.startswith(magic)), None)
-                    if author not in app.people or not mime:
+                    if author not in app.people(db) or not mime:
                         raise ValueError("drawing")
                     cursor = db.execute(
                         "INSERT INTO drawings (author, mime, image) VALUES (?, ?, ?)", (author, mime, image)
@@ -293,13 +325,25 @@ class Handler(BaseHTTPRequestHandler):
                     return reply({})
         raise NotFound
 
+    def set_names(self, db):
+        app = self.server
+        if app.pinned or app.people(db):
+            raise ValueError("the names are already set")
+        data = self.json_body()
+        names = [clean_name(data.get(key)) for key in ("first", "second")]
+        if names[0].casefold() == names[1].casefold():
+            raise ValueError("the two names must differ")
+        people = [name + heart for name, heart in zip(names, HEARTS)]
+        app.name_people(db, people)
+        return reply({"people": people})
+
     def calendar_token(self, db):
         return db.execute("SELECT value FROM settings WHERE key = 'calendar'").fetchone()["value"]
 
     def calendar_feed(self, token, feed):
-        people = self.server.people
-        feeds = {"alle.ics": None, **{f"{index + 1}.ics": name for index, name in enumerate(people)}}
         with self.server.db() as db:
+            people = self.server.people(db)
+            feeds = {"alle.ics": None, **{f"{index + 1}.ics": name for index, name in enumerate(people)}}
             if not hmac.compare_digest(token.encode(), self.calendar_token(db).encode()) or feed not in feeds:
                 raise NotFound
             tasks = [
@@ -339,9 +383,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("expected a JSON object")
         return data
 
-    def task_fields(self):
+    def task_fields(self, db):
         data = self.json_body()
-        people = self.server.people
+        people = self.server.people(db)
         title, assignees, every_days = data.get("title"), data.get("assignees"), data.get("every_days")
         if not isinstance(title, str) or not 0 < len(title.strip()) <= 200:
             raise ValueError("title")
@@ -365,7 +409,8 @@ class Handler(BaseHTTPRequestHandler):
     def complete(self, db, task_id):
         data = self.json_body()
         who, today = data.get("who"), parse_date(data.get("today"))
-        if who not in self.server.people:
+        people = self.server.people(db)
+        if who not in people:
             raise ValueError("who")
         task = db.execute("SELECT title, due, every_days, turn, icon FROM tasks WHERE id = ?", (task_id,)).fetchone()
         if not task:
@@ -379,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
             db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
         else:
             next_due = (today + timedelta(days=task["every_days"])).isoformat() if task["every_days"] else None
-            next_turn = next(name for name in self.server.people if name != who) if task["turn"] else None
+            next_turn = next(name for name in people if name != who) if task["turn"] else None
             db.execute(
                 "UPDATE tasks SET due = ?, last_done = ?, last_by = ?, turn = ? WHERE id = ?",
                 (next_due, today.isoformat(), who, next_turn, task_id),
@@ -395,8 +440,10 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     db_path = Path(os.environ.get("DB", "data/app.db"))
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    people = [name.strip() for name in os.environ.get("PEOPLE", "Jens<2,Lilla3<").split(",")]
-    if len(people) != 2 or not all(people):
-        raise SystemExit("PEOPLE must be exactly two comma-separated names")
+    people = os.environ.get("PEOPLE")
+    if people is not None:
+        people = [name.strip() for name in people.split(",")]
+        if len(people) != 2 or not all(people):
+            raise SystemExit("PEOPLE must be exactly two comma-separated names")
     address = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000"))
     Server(address, db_path, os.environ.get("PASSWORD", "blibblab"), people).serve_forever()

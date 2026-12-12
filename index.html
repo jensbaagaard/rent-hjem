@@ -475,8 +475,10 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
 #whoButtons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .person { flex-direction: column; gap: 8px; padding: 12px 6px; }
 .person .face { width: 72px; height: 72px; font-size: 32px; }
-#loginError { min-height: 20px; color: var(--late); font-weight: 600; }
+#loginError, #setupError { min-height: 20px; color: var(--late); font-weight: 600; }
 #loginForm.shake { animation: shake .2s steps(2) 2; }
+#setupForm input:focus-visible { outline: 0; border-color: var(--ink); box-shadow: 0 0 0 2px var(--pick); }
+#setupPreview b { color: var(--ink); }
 #rewardTask strong { display: block; font-size: 18px; font-weight: 600; }
 .letter { border: 2px solid var(--tone, var(--edge)); border-radius: 6px; background: #fff; overflow: hidden; animation: arrive .3s steps(4); }
 .letter .tab { width: fit-content; }
@@ -634,6 +636,24 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
         <button type="button" class="key push" id="cancelTask">Annuller</button>
         <button class="key go">Gem</button>
       </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="setup" aria-labelledby="setupHeading">
+  <form id="setupForm">
+    <h2 class="title" id="setupHeading">Hvem bor her?</h2>
+    <div class="body">
+      <p class="note">Skriv jeres to navne. I får et halvt hjerte hver, og navnene står på opgaverne resten af vejen.</p>
+      <label class="field"><span>Den ene</span>
+        <input name="first" type="text" required maxlength="20" autocomplete="off" enterkeyhint="next" placeholder="Jens" aria-describedby="setupPreview">
+      </label>
+      <label class="field"><span>Den anden</span>
+        <input name="second" type="text" required maxlength="20" autocomplete="off" enterkeyhint="done" placeholder="Lilla" aria-describedby="setupPreview">
+      </label>
+      <p class="note" id="setupPreview" aria-live="polite"></p>
+      <p id="setupError" role="alert"></p>
+      <button class="key go">Kom i gang</button>
     </div>
   </form>
 </dialog>
@@ -934,6 +954,10 @@ async function load() {
   try {
     state = await api('GET', '/api/state');
   } catch {
+    return;
+  }
+  if (state.people.length < 2) {
+    if (!$('#setup').open) openSetup();
     return;
   }
   if (!state.people.includes(me)) {
@@ -1655,6 +1679,59 @@ $('#deleteTask').onclick = async () => {
 };
 $('#cancelTask').onclick = () => $('#taskDialog').close();
 $('#addTask').onclick = () => openTask();
+
+const hearts = ['<2', '3<'];
+const bareName = value => {
+  let name = value.trim().replace(/\s+/g, ' ');
+  hearts.forEach(heart => name = name.endsWith(heart) ? name.slice(0, -heart.length).trim() : name);
+  return name;
+};
+const typedNames = () => ['first', 'second'].map(field => bareName($('#setupForm').elements[field].value));
+
+function openSetup() {
+  $('#setupForm').reset();
+  $('#setupError').textContent = '';
+  previewNames();
+  $('#setup').showModal();
+}
+
+function previewNames() {
+  const names = typedNames();
+  $('#setupPreview').replaceChildren(...(
+    names.every(Boolean)
+      ? ['I bliver ', el('b', {}, names[0] + hearts[0]), ' og ', el('b', {}, names[1] + hearts[1])]
+      : ['Hjertet bliver sat på til sidst: Jens bliver Jens<2, Lilla bliver Lilla3<.']
+  ));
+}
+
+$('#setupForm').oninput = previewNames;
+
+$('#setupForm').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.target;
+  const [first, second] = typedNames();
+  if (!first || !second) return;
+  if (first.toLowerCase() === second.toLowerCase()) {
+    $('#setupError').textContent = 'I skal hedde hver jeres navn';
+    return;
+  }
+  const button = form.querySelector('button');
+  button.disabled = true;
+  try {
+    const saved = await api('POST', '/api/setup', {
+      first: form.elements.first.value,
+      second: form.elements.second.value,
+    });
+    state.people = saved.people;
+  } catch {
+    return;
+  } finally {
+    button.disabled = false;
+  }
+  $('#setup').close();
+};
+
+$('#setup').onclose = load;
 
 function openWho() {
   $('#whoButtons').replaceChildren(...state.people.map(name => el('button', {

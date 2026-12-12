@@ -11,7 +11,20 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"drawing"
 ICON = "data:image/png;base64,iVBORw0KGgo="
 
 
-class AppTest(unittest.TestCase):
+class Client(unittest.TestCase):
+    def call(self, method, path, body=None):
+        connection = http.client.HTTPConnection(*self.server.server_address)
+        payload = body if isinstance(body, bytes) or body is None else json.dumps(body)
+        connection.request(method, path, payload, {"Cookie": self.cookie})
+        response = connection.getresponse()
+        self.cookie = (response.getheader("Set-Cookie") or self.cookie).split(";")[0]
+        content = response.read()
+        connection.close()
+        is_json = response.getheader("Content-Type") == "application/json"
+        return response.status, json.loads(content) if is_json else content
+
+
+class AppTest(Client):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.server = Server(("127.0.0.1", 0), f"{self.directory.name}/app.db", "hemmeligt", ["Jens", "Anna"])
@@ -23,17 +36,6 @@ class AppTest(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.directory.cleanup()
-
-    def call(self, method, path, body=None):
-        connection = http.client.HTTPConnection(*self.server.server_address)
-        payload = body if isinstance(body, bytes) or body is None else json.dumps(body)
-        connection.request(method, path, payload, {"Cookie": self.cookie})
-        response = connection.getresponse()
-        self.cookie = (response.getheader("Set-Cookie") or self.cookie).split(";")[0]
-        content = response.read()
-        connection.close()
-        is_json = response.getheader("Content-Type") == "application/json"
-        return response.status, json.loads(content) if is_json else content
 
     def test_recurring_task_is_due_again_counted_from_the_day_it_was_completed(self):
         _, task = self.call(
@@ -479,6 +481,104 @@ class AppTest(unittest.TestCase):
         state_status, _ = self.call("GET", "/api/state")
 
         self.assertEqual((login_status, state_status), (403, 401))
+
+
+class SetupTest(Client):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = f"{self.directory.name}/app.db"
+        self.start()
+
+    def tearDown(self):
+        self.stop()
+        self.directory.cleanup()
+
+    def start(self, people=None):
+        self.server = Server(("127.0.0.1", 0), self.path, "hemmeligt", people)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.cookie = ""
+        self.call("POST", "/api/login", {"password": "hemmeligt"})
+
+    def stop(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def test_a_new_home_has_nobody_in_it_until_the_names_are_given(self):
+        _, state = self.call("GET", "/api/state")
+
+        self.assertEqual(state["people"], [])
+
+    def test_the_two_names_each_get_their_half_of_the_heart(self):
+        _, saved = self.call("POST", "/api/setup", {"first": "Mikkel", "second": "Sofie"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(saved["people"], ["Mikkel<2", "Sofie3<"])
+        self.assertEqual(state["people"], ["Mikkel<2", "Sofie3<"])
+
+    def test_the_names_are_still_there_after_a_restart(self):
+        self.call("POST", "/api/setup", {"first": "Mikkel", "second": "Sofie"})
+        self.stop()
+
+        self.start()
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["people"], ["Mikkel<2", "Sofie3<"])
+
+    def test_a_heart_that_is_typed_along_is_not_doubled(self):
+        _, saved = self.call("POST", "/api/setup", {"first": "Mikkel<2", "second": "Sofie 3<"})
+
+        self.assertEqual(saved["people"], ["Mikkel<2", "Sofie3<"])
+
+    def test_the_names_cannot_be_changed_once_they_are_given(self):
+        self.call("POST", "/api/setup", {"first": "Mikkel", "second": "Sofie"})
+
+        status, _ = self.call("POST", "/api/setup", {"first": "Naboen", "second": "Nabokonen"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(status, 400)
+        self.assertEqual(state["people"], ["Mikkel<2", "Sofie3<"])
+
+    def test_two_people_with_the_same_name_are_rejected(self):
+        status, _ = self.call("POST", "/api/setup", {"first": "Mikkel", "second": "Mikkel"})
+
+        self.assertEqual(status, 400)
+
+    def test_a_missing_or_far_too_long_name_is_rejected(self):
+        empty, _ = self.call("POST", "/api/setup", {"first": "   ", "second": "Sofie"})
+        heart_only, _ = self.call("POST", "/api/setup", {"first": "<2", "second": "Sofie"})
+        long, _ = self.call("POST", "/api/setup", {"first": "M" * 21, "second": "Sofie"})
+        missing, _ = self.call("POST", "/api/setup", {"first": "Mikkel"})
+
+        self.assertEqual((empty, heart_only, long, missing), (400, 400, 400, 400))
+
+    def test_tasks_belong_to_the_names_the_home_was_given(self):
+        self.call("POST", "/api/setup", {"first": "Mikkel", "second": "Sofie"})
+
+        status, _ = self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": ["Mikkel<2"], "due": None})
+        stranger, _ = self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": ["Mikkel"], "due": None})
+
+        self.assertEqual((status, stranger), (200, 400))
+
+    def test_a_home_from_before_the_names_were_asked_for_keeps_the_ones_it_had(self):
+        self.stop()
+        self.start(["Jens<2", "Lilla3<"])
+        self.call("POST", "/api/tasks", {"title": "Vaske tøj", "assignees": ["Jens<2"], "due": None})
+        self.stop()
+
+        self.start()
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["people"], ["Jens<2", "Lilla3<"])
+
+    def test_names_from_the_settings_leave_nothing_to_ask_about(self):
+        self.stop()
+        self.start(["Jens", "Anna"])
+
+        status, _ = self.call("POST", "/api/setup", {"first": "Mikkel", "second": "Sofie"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(status, 400)
+        self.assertEqual(state["people"], ["Jens", "Anna"])
 
 
 if __name__ == "__main__":
