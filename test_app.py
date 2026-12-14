@@ -100,6 +100,8 @@ class AppTest(Client):
                     "last_by": None,
                     "description": "",
                     "turn": None,
+                    "no_pause": False,
+                    "paused_from": None,
                 }
             ],
         )
@@ -157,6 +159,133 @@ class AppTest(Client):
 
         _, state = self.call("GET", "/api/state")
         self.assertEqual((state["tasks"][0]["title"], state["tasks"][0]["description"]), ("Vaske tøj", ""))
+
+    def test_app_knows_that_no_one_is_home_until_the_day_they_return(self):
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["away"], {"from": "2099-01-01", "until": "2099-01-08"})
+
+    def test_task_waits_while_no_one_is_home_and_is_due_that_many_days_later(self):
+        self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": "2099-01-03", "every_days": 7})
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        _, away = self.call("GET", "/api/state")
+        self.call("POST", "/api/away/end", {"today": "2099-01-08"})
+        _, home = self.call("GET", "/api/state")
+
+        self.assertEqual((away["tasks"][0]["due"], away["tasks"][0]["paused_from"]), ("2099-01-03", "2099-01-01"))
+        self.assertEqual((home["tasks"][0]["due"], home["tasks"][0]["paused_from"]), ("2099-01-10", None))
+        self.assertIsNone(home["away"])
+
+    def test_coming_home_early_only_delays_tasks_by_the_days_actually_away(self):
+        self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": "2099-01-03", "every_days": 7})
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        self.call("POST", "/api/away/end", {"today": "2099-01-04"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["due"], "2099-01-06")
+
+    def test_tasks_continue_on_their_own_when_the_day_of_return_has_come(self):
+        self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": "2020-01-03", "every_days": 7})
+        self.call("POST", "/api/away", {"today": "2020-01-01", "until": "2020-01-08"})
+
+        _, state = self.call("GET", "/api/state")
+
+        self.assertIsNone(state["away"])
+        self.assertEqual((state["tasks"][0]["due"], state["tasks"][0]["paused_from"]), ("2020-01-10", None))
+
+    def test_task_that_keeps_counting_is_not_delayed_by_being_away(self):
+        self.call(
+            "POST", "/api/tasks",
+            {"title": "Vande planter", "assignees": [], "due": "2099-01-03", "every_days": 7, "no_pause": True},
+        )
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        _, away = self.call("GET", "/api/state")
+        self.call("POST", "/api/away/end", {"today": "2099-01-08"})
+        _, home = self.call("GET", "/api/state")
+
+        self.assertEqual((away["tasks"][0]["no_pause"], away["tasks"][0]["paused_from"]), (True, None))
+        self.assertEqual(home["tasks"][0]["due"], "2099-01-03")
+
+    def test_task_set_to_keep_counting_while_away_stops_waiting(self):
+        task = {"title": "Vande planter", "assignees": [], "due": "2099-01-03", "every_days": 7}
+        _, created = self.call("POST", "/api/tasks", task)
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        self.call("PUT", f"/api/tasks/{created['id']}", {**task, "no_pause": True})
+        self.call("POST", "/api/away/end", {"today": "2099-01-08"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["due"], "2099-01-03")
+
+    def test_task_renamed_while_away_still_waits(self):
+        task = {"title": "Støvsuge", "assignees": [], "due": "2099-01-03", "every_days": 7}
+        _, created = self.call("POST", "/api/tasks", task)
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        self.call("PUT", f"/api/tasks/{created['id']}", {**task, "title": "Støvsuge stuen"})
+        self.call("POST", "/api/away/end", {"today": "2099-01-08"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual((state["tasks"][0]["title"], state["tasks"][0]["due"]), ("Støvsuge stuen", "2099-01-10"))
+
+    def test_task_given_a_new_date_while_away_keeps_that_date(self):
+        task = {"title": "Støvsuge", "assignees": [], "due": "2099-01-03", "every_days": 7}
+        _, created = self.call("POST", "/api/tasks", task)
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        self.call("PUT", f"/api/tasks/{created['id']}", {**task, "due": "2099-01-09"})
+        self.call("POST", "/api/away/end", {"today": "2099-01-08"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["due"], "2099-01-09")
+
+    def test_task_added_while_away_keeps_its_date(self):
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+        self.call("POST", "/api/tasks", {"title": "Pakke ud", "assignees": [], "due": "2099-01-08"})
+
+        self.call("POST", "/api/away/end", {"today": "2099-01-08"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["due"], "2099-01-08")
+
+    def test_task_completed_while_away_is_due_again_counted_from_that_day(self):
+        _, task = self.call(
+            "POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": "2099-01-03", "every_days": 7}
+        )
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        self.call("POST", f"/api/tasks/{task['id']}/complete", {"who": "Jens", "today": "2099-01-02"})
+        self.call("POST", "/api/away/end", {"today": "2099-01-08"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["due"], "2099-01-09")
+
+    def test_changing_the_day_of_return_keeps_tasks_waiting_for_the_whole_time_away(self):
+        self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": "2099-01-03", "every_days": 7})
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        self.call("POST", "/api/away", {"today": "2099-01-05", "until": "2099-01-15"})
+        self.call("POST", "/api/away/end", {"today": "2099-01-15"})
+
+        _, state = self.call("GET", "/api/state")
+        self.assertEqual(state["tasks"][0]["due"], "2099-01-17")
+
+    def test_day_of_return_that_is_not_after_today_is_rejected(self):
+        status, _ = self.call("POST", "/api/away", {"today": "2099-01-08", "until": "2099-01-08"})
+
+        self.assertEqual(status, 400)
+
+    def test_calendar_shows_waiting_tasks_after_the_day_of_return(self):
+        self.call("POST", "/api/tasks", {"title": "Støvsuge", "assignees": [], "due": "2099-01-03", "every_days": 7})
+        self.call("POST", "/api/away", {"today": "2099-01-01", "until": "2099-01-08"})
+
+        [event] = self.calendar_events("alle.ics")
+
+        self.assertEqual(event["DTSTART;VALUE=DATE"], "20990110")
 
     def test_completed_task_is_added_to_the_history(self):
         _, task = self.call(

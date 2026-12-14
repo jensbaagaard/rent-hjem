@@ -20,6 +20,7 @@ ICON_PREFIX = "data:image/png;base64,"
 MAX_ICON = 500_000
 MAX_DESCRIPTION = 2000
 MAX_NAME = 20
+MAX_AWAY_DAYS = 3650
 HEARTS = ("<2", "3<")
 ORIGINAL_PEOPLE = ["Jens" + HEARTS[0], "Lilla" + HEARTS[1]]
 SCHEMA = """
@@ -33,7 +34,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     last_done TEXT,
     last_by TEXT,
     description TEXT NOT NULL DEFAULT '',
-    turn TEXT
+    turn TEXT,
+    no_pause INTEGER NOT NULL DEFAULT 0,
+    paused_from TEXT
 );
 CREATE TABLE IF NOT EXISTS done (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,6 +94,11 @@ def clean_icon(value):
     if not isinstance(value, str) or not value.startswith(ICON_PREFIX) or len(value) > MAX_ICON:
         raise ValueError("icon")
     return value
+
+
+def shifted(due, start, end):
+    days = max(0, (date.fromisoformat(end) - date.fromisoformat(start)).days)
+    return (date.fromisoformat(due) + timedelta(days=days)).isoformat()
 
 
 def local_today():
@@ -180,6 +188,10 @@ class Server(ThreadingHTTPServer):
                 db.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
             if "turn" not in columns:
                 db.execute("ALTER TABLE tasks ADD COLUMN turn TEXT")
+            if "no_pause" not in columns:
+                db.execute("ALTER TABLE tasks ADD COLUMN no_pause INTEGER NOT NULL DEFAULT 0")
+            if "paused_from" not in columns:
+                db.execute("ALTER TABLE tasks ADD COLUMN paused_from TEXT")
             if not had_history:
                 db.execute(
                     "INSERT INTO done (task_id, title, who, day)"
@@ -248,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authed():
             return reply({"error": "unauthorized"}, 401)
         with app.db() as db:
+            self.settle(db)
             match target:
                 case "POST", ["api", "setup"]:
                     return self.set_names(db)
@@ -255,9 +268,10 @@ class Handler(BaseHTTPRequestHandler):
                     return reply({
                         "people": app.people(db),
                         "tasks": [
-                            {**dict(row), "assignees": json.loads(row["assignees"])}
+                            {**dict(row), "assignees": json.loads(row["assignees"]), "no_pause": bool(row["no_pause"])}
                             for row in db.execute("SELECT * FROM tasks ORDER BY due IS NULL, due, id")
                         ],
+                        "away": self.away(db),
                         "drawings": [dict(row) for row in db.execute("SELECT id, author FROM drawings ORDER BY id DESC")],
                         "faces": {row["name"]: row["icon"] for row in db.execute("SELECT name, icon FROM faces")},
                         "calendar": self.calendar_token(db),
@@ -274,16 +288,17 @@ class Handler(BaseHTTPRequestHandler):
                     return reply({"calendar": self.calendar_token(db)})
                 case "POST", ["api", "tasks"]:
                     cursor = db.execute(
-                        "INSERT INTO tasks (title, assignees, due, every_days, icon, description, turn)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        "INSERT INTO tasks (title, assignees, due, every_days, icon, description, turn, no_pause)"
+                        " VALUES (:title, :assignees, :due, :every_days, :icon, :description, :turn, :no_pause)",
                         self.task_fields(db),
                     )
                     return reply({"id": cursor.lastrowid})
                 case "PUT", ["api", "tasks", task_id]:
                     db.execute(
-                        "UPDATE tasks SET title = ?, assignees = ?, due = ?, every_days = ?, icon = ?, description = ?, turn = ?"
-                        " WHERE id = ?",
-                        (*self.task_fields(db), int(task_id)),
+                        "UPDATE tasks SET title = :title, assignees = :assignees, due = :due, every_days = :every_days,"
+                        " icon = :icon, description = :description, turn = :turn, no_pause = :no_pause,"
+                        " paused_from = CASE WHEN :no_pause = 0 AND due IS :due THEN paused_from END WHERE id = :id",
+                        {**self.task_fields(db), "id": int(task_id)},
                     )
                     return reply({})
                 case "DELETE", ["api", "tasks", task_id]:
@@ -295,6 +310,11 @@ class Handler(BaseHTTPRequestHandler):
                     return reply({})
                 case "POST", ["api", "tasks", task_id, "complete"]:
                     return reply(self.complete(db, int(task_id)))
+                case "POST", ["api", "away"]:
+                    return reply(self.leave(db))
+                case "POST", ["api", "away", "end"]:
+                    self.come_home(db, parse_date(self.json_body().get("today")))
+                    return reply({})
                 case "PUT", ["api", "faces"]:
                     data = self.json_body()
                     who, icon = data.get("who"), clean_icon(data.get("icon"))
@@ -337,6 +357,40 @@ class Handler(BaseHTTPRequestHandler):
         app.name_people(db, people)
         return reply({"people": people})
 
+    def away(self, db):
+        row = db.execute("SELECT value FROM settings WHERE key = 'away'").fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def leave(self, db):
+        data = self.json_body()
+        today, until = parse_date(data.get("today")), parse_date(data.get("until"))
+        if not 0 < (until - today).days <= MAX_AWAY_DAYS:
+            raise ValueError("until")
+        self.come_home(db, today)
+        db.execute("UPDATE tasks SET paused_from = ? WHERE due IS NOT NULL AND no_pause = 0", (today.isoformat(),))
+        db.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('away', ?)",
+            (json.dumps({"from": today.isoformat(), "until": until.isoformat()}),),
+        )
+        return {}
+
+    def come_home(self, db, today):
+        away = self.away(db)
+        if not away:
+            return
+        end = min(today.isoformat(), away["until"])
+        for task in db.execute("SELECT id, due, paused_from FROM tasks WHERE paused_from IS NOT NULL").fetchall():
+            db.execute(
+                "UPDATE tasks SET due = ?, paused_from = NULL WHERE id = ?",
+                (shifted(task["due"], task["paused_from"], end), task["id"]),
+            )
+        db.execute("DELETE FROM settings WHERE key = 'away'")
+
+    def settle(self, db):
+        away = self.away(db)
+        if away and away["until"] <= local_today().isoformat():
+            self.come_home(db, local_today())
+
     def calendar_token(self, db):
         return db.execute("SELECT value FROM settings WHERE key = 'calendar'").fetchone()["value"]
 
@@ -346,8 +400,14 @@ class Handler(BaseHTTPRequestHandler):
             feeds = {"alle.ics": None, **{f"{index + 1}.ics": name for index, name in enumerate(people)}}
             if not hmac.compare_digest(token.encode(), self.calendar_token(db).encode()) or feed not in feeds:
                 raise NotFound
+            self.settle(db)
+            away = self.away(db)
             tasks = [
-                {**dict(row), "assignees": json.loads(row["assignees"])}
+                {
+                    **dict(row),
+                    "assignees": json.loads(row["assignees"]),
+                    "due": shifted(row["due"], row["paused_from"], away["until"]) if row["paused_from"] else row["due"],
+                }
                 for row in db.execute("SELECT * FROM tasks WHERE due IS NOT NULL ORDER BY due, id")
             ]
         who = feeds[feed]
@@ -403,8 +463,19 @@ class Handler(BaseHTTPRequestHandler):
             if turn not in people:
                 raise ValueError("turn")
             assignees = people
-        responsible = json.dumps([name for name in people if name in assignees])
-        return title.strip(), responsible, due, every_days, icon, description.strip(), turn
+        no_pause = data.get("no_pause", False)
+        if type(no_pause) is not bool:
+            raise ValueError("no_pause")
+        return {
+            "title": title.strip(),
+            "assignees": json.dumps([name for name in people if name in assignees]),
+            "due": due,
+            "every_days": every_days,
+            "icon": icon,
+            "description": description.strip(),
+            "turn": turn,
+            "no_pause": int(no_pause),
+        }
 
     def complete(self, db, task_id):
         data = self.json_body()
@@ -426,7 +497,7 @@ class Handler(BaseHTTPRequestHandler):
             next_due = (today + timedelta(days=task["every_days"])).isoformat() if task["every_days"] else None
             next_turn = next(name for name in people if name != who) if task["turn"] else None
             db.execute(
-                "UPDATE tasks SET due = ?, last_done = ?, last_by = ?, turn = ? WHERE id = ?",
+                "UPDATE tasks SET due = ?, last_done = ?, last_by = ?, turn = ?, paused_from = NULL WHERE id = ?",
                 (next_due, today.isoformat(), who, next_turn, task_id),
             )
         drawing = db.execute(

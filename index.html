@@ -82,6 +82,19 @@ header {
   border-bottom: 2px solid var(--edge);
   background: var(--panel);
 }
+header .row { flex-wrap: nowrap; }
+#awayButton { width: 40px; padding: 0; }
+#away {
+  position: sticky; top: 48px; z-index: 4;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px;
+  padding: 6px 12px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+#away .key { min-height: 32px; padding: 0 10px; border-color: var(--ink); box-shadow: none; color: var(--ink); }
 h1 { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .mark { display: grid; place-items: center; width: 28px; height: 28px; border: 2px solid var(--ink); border-radius: 4px; background: var(--accent); }
 .mark .px { width: 11px; height: 11px; scale: 1.6; }
@@ -527,8 +540,15 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
 <body>
 <header>
   <h1><span class="mark"><i data-icon="check"></i></span>Hjem&lt;3</h1>
-  <button type="button" id="meButton" class="key me" aria-label="Din profil"></button>
+  <div class="row">
+    <button type="button" id="awayButton" class="key" aria-label="Ingen hjemme" title="Ingen hjemme" aria-pressed="false"><i data-icon="suitcase"></i></button>
+    <button type="button" id="meButton" class="key me" aria-label="Din profil"></button>
+  </div>
 </header>
+<div id="away" role="status" hidden>
+  <span id="awayText"></span>
+  <button type="button" class="key" id="homeAgain">Hjemme igen</button>
+</div>
 
 <main id="list">
   <div class="bar">
@@ -627,6 +647,13 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
           . dag
         </label>
       </fieldset>
+      <fieldset id="pauseField">
+        <legend>Når ingen er hjemme</legend>
+        <div class="chips" id="pauseChips">
+          <button type="button" class="key" data-on="">Holder pause</button>
+          <button type="button" class="key" data-on="1">Tæller videre</button>
+        </div>
+      </fieldset>
       <fieldset>
         <legend>Tegning på kortet</legend>
         <div id="iconPad" class="pad small"></div>
@@ -635,6 +662,28 @@ textarea:focus-visible, input[type=password]:focus-visible, input[type=date]:foc
         <button type="button" class="key no" id="deleteTask"><i data-icon="trash"></i>Slet</button>
         <button type="button" class="key push" id="cancelTask">Annuller</button>
         <button class="key go">Gem</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="awayDialog" aria-labelledby="awayHeading">
+  <form id="awayForm">
+    <h2 class="title" id="awayHeading">Ingen hjemme</h2>
+    <div class="body">
+      <p class="note">Opgaverne holder pause og tæller først videre, når I er hjemme igen. Opgaver, der er sat til at tælle videre, fortsætter som altid.</p>
+      <fieldset>
+        <legend>Hjemme igen</legend>
+        <div class="chips" id="awayChips">
+          <button type="button" class="key" data-days="2">Om 2 dage</button>
+          <button type="button" class="key" data-days="7">Om en uge</button>
+          <button type="button" class="key" data-days="14">Om 2 uger</button>
+        </div>
+        <input name="until" type="date" required aria-label="Dagen I er hjemme igen">
+      </fieldset>
+      <div class="row">
+        <button type="button" class="key push" id="cancelAway">Annuller</button>
+        <button class="key go" id="saveAway"></button>
       </div>
     </div>
   </form>
@@ -769,6 +818,7 @@ const icons = {
   line: ['...........', '.......###.', '.......###.', '.......###.', '......#....', '.....#.....', '....#......', '.###.......', '.###.......', '.###.......', '...........'],
   box: ['...........', '...........', '.#########.', '.#.......#.', '.#.......#.', '.#.......#.', '.#.......#.', '.#.......#.', '.#########.', '...........', '...........'],
   circle: ['...........', '....###....', '..##...##..', '..#.....#..', '.#.......#.', '.#.......#.', '.#.......#.', '..#.....#..', '..##...##..', '....###....', '...........'],
+  suitcase: ['...........', '....###....', '...#...#...', '.#########.', '.#.#####.#.', '.#.#####.#.', '.#.#####.#.', '.#.#####.#.', '.#########.', '...........', '...........'],
   heart: ['...........', '..##...##..', '.####.####.', '.#########.', '.#########.', '..#######..', '...#####...', '....###....', '.....#.....', '...........', '...........'],
   hatRed: ['...........', '...........', '......##...', '.....###...', '....#####..', '...######..', '..#######..', '...........', '...........', '...........', '...........'],
   hatWhite: ['...........', '........##.', '........##.', '...........', '...........', '...........', '...........', '.#########.', '.#########.', '...........', '...........'],
@@ -792,6 +842,7 @@ let state = { people: [], tasks: [], drawings: [], faces: {} };
 let me = localStorage.getItem('me');
 let editing = null;
 let share = 'together';
+let noPause = false;
 let turnWho = null;
 let onlyMine = localStorage.getItem('onlyMine') === '1';
 const views = ['list', 'today', 'week', 'month', 'done'];
@@ -802,12 +853,14 @@ let draggedAt = 0;
 
 const isoDate = date => date.toLocaleDateString('sv-SE');
 const today = () => isoDate(new Date());
-const inDays = days => {
-  const date = new Date();
+const inDays = (days, from) => {
+  const date = from ? new Date(`${from}T12:00`) : new Date();
   date.setDate(date.getDate() + days);
   return isoDate(date);
 };
 const daysUntil = due => Math.round((Date.parse(due) - Date.parse(today())) / 864e5);
+const dueOf = task => task.paused_from ? inDays(Math.max(0, -daysUntil(task.paused_from)), task.due) : task.due;
+const longDate = day => new Date(`${day}T12:00`).toLocaleDateString('da-DK', { weekday: 'long', day: 'numeric', month: 'long' });
 const dueLabel = days =>
   days < -1 ? `${-days} dage forsinket`
   : days === -1 ? '1 dag forsinket'
@@ -974,7 +1027,13 @@ function render() {
 
 function paint() {
   $('#meButton').replaceChildren(face(me), me);
-  $('#today').textContent = new Date().toLocaleDateString('da-DK', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#today').textContent = longDate(today());
+  $('#away').hidden = !state.away;
+  $('#awayButton').ariaPressed = String(Boolean(state.away));
+  if (state.away) {
+    const until = new Date(`${state.away.until}T12:00`).toLocaleDateString('da-DK', { day: 'numeric', month: 'long' });
+    $('#awayText').textContent = `Ingen hjemme til ${until}`;
+  }
   paintList();
   paintBoard();
   paintDrawings();
@@ -991,7 +1050,7 @@ const dayTitle = due => {
   return days === 0 ? 'I dag'
     : days === 1 ? 'I morgen'
     : days === -1 ? 'I går'
-    : new Date(`${due}T12:00`).toLocaleDateString('da-DK', { weekday: 'long', day: 'numeric', month: 'long' });
+    : longDate(due);
 };
 const emptyNotes = {
   list: 'Du har ingen opgaver lige nu.',
@@ -1006,17 +1065,17 @@ function paintList() {
   let groups;
   if (view === 'list') {
     groups = [
-      ['late', 'Forsinket', task => task.due && daysUntil(task.due) < 0],
-      ['today', 'I dag', task => task.due && daysUntil(task.due) === 0],
-      ['soon', 'Kommende', task => task.due && daysUntil(task.due) > 0],
+      ['late', 'Forsinket', task => task.due && daysUntil(dueOf(task)) < 0],
+      ['today', 'I dag', task => task.due && daysUntil(dueOf(task)) === 0],
+      ['soon', 'Kommende', task => task.due && daysUntil(dueOf(task)) > 0],
       ['loose', 'Efter behov', task => !task.due],
     ];
   } else {
     const end = viewEnd();
-    const days = [...new Set(tasks.map(task => task.due).filter(due => due && due >= today() && due <= end))].sort();
+    const days = [...new Set(tasks.map(dueOf).filter(due => due && due >= today() && due <= end))].sort();
     groups = [
-      ['late', 'Forsinket', task => task.due && daysUntil(task.due) < 0],
-      ...days.map(due => [daysUntil(due) === 0 ? 'today' : 'soon', dayTitle(due), task => task.due === due]),
+      ['late', 'Forsinket', task => task.due && daysUntil(dueOf(task)) < 0],
+      ...days.map(due => [daysUntil(due) === 0 ? 'today' : 'soon', dayTitle(due), task => dueOf(task) === due]),
     ];
   }
   const sections = groups.map(([kind, title, matches]) => {
@@ -1071,7 +1130,7 @@ function row(task) {
         el('span', { className: 'tab' }, tabParts(index)),
         el('strong', {}, task.title),
         el('span', { className: 'meta' }, task.due
-          ? [el('span', { className: 'when' }, dueLabel(daysUntil(task.due))), ` · ${frequency(task)}`]
+          ? [el('span', { className: 'when' }, dueLabel(daysUntil(dueOf(task)))), ` · ${frequency(task)}`, task.paused_from && ' · på pause']
           : lastLabel(task),
           task.turn && [' · ', turnsMark(), ` på skift, ${task.turn} har tur`]))),
     task.icon && el('img', { className: 'doodle', src: task.icon, alt: '' }),
@@ -1106,8 +1165,8 @@ function card(task) {
     oncontextmenu: event => event.preventDefault(),
   },
     task.icon && el('img', { className: 'doodle', src: task.icon, alt: '', draggable: false }),
-    el('div', {}, el('strong', {}, task.title), el('small', {}, frequency(task), task.turn && [' · ', turnsMark(), ` ${task.turn} har tur`])),
-    task.due && daysUntil(task.due) < 0 && el('span', { className: 'flag', title: 'Forsinket' }, '!'));
+    el('div', {}, el('strong', {}, task.title), el('small', {}, frequency(task), task.paused_from && ' · på pause', task.turn && [' · ', turnsMark(), ` ${task.turn} har tur`])),
+    task.due && daysUntil(dueOf(task)) < 0 && el('span', { className: 'flag', title: 'Forsinket' }, '!'));
   return node;
 }
 
@@ -1211,7 +1270,7 @@ async function reward(task, drawing) {
   const count = state.done_count;
   const milestone = count === 10 || count === 25 || (count > 0 && count % 50 === 0);
   const hour = new Date().getHours();
-  const allDone = task.due && daysUntil(task.due) <= 0 && !state.tasks.some(other => other.due && daysUntil(other.due) <= 0);
+  const allDone = task.due && daysUntil(dueOf(task)) <= 0 && !state.tasks.some(other => other.due && daysUntil(dueOf(other)) <= 0);
   $('#rewardHeading').textContent = milestone ? `Opgave nr. ${count}!` : hour < 5 ? 'Natteravn!' : hour < 8 ? 'Morgenfrisk!' : 'Klaret!';
   $('#rewardTask').replaceChildren(
     el('strong', {}, task.title),
@@ -1555,6 +1614,7 @@ function setKind(next) {
   $('#kindNote').textContent = kindNotes[kind];
   $('#dueField').hidden = kind === 'loose';
   $('#repeatField').hidden = kind !== 'repeat';
+  $('#pauseField').hidden = kind === 'loose';
   $('#dueLegend').textContent = kind === 'repeat' ? 'Næste gang' : 'Dato';
   fields.due.required = kind !== 'loose';
   fields.every_days.required = kind === 'repeat';
@@ -1610,6 +1670,8 @@ function openTask(task = null) {
     el('span', {}, column.short))));
   share = task?.turn ? 'turns' : 'together';
   turnWho = task?.turn ?? me ?? state.people[0];
+  noPause = Boolean(task?.no_pause);
+  $$('#pauseChips button').forEach(chip => chip.ariaPressed = String(Boolean(chip.dataset.on) === noPause));
   fields.title.value = task?.title ?? '';
   fields.description.value = task?.description ?? '';
   fields.due.value = task ? task.due ?? '' : today();
@@ -1631,6 +1693,12 @@ $('#shareChips').onclick = event => {
   if (!chip) return;
   share = chip.dataset.share;
   markShare();
+};
+$('#pauseChips').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  noPause = Boolean(chip.dataset.on);
+  $$('#pauseChips button').forEach(other => other.ariaPressed = String(other === chip));
 };
 $('#kindChips').onclick = event => {
   const chip = event.target.closest('button');
@@ -1661,6 +1729,7 @@ $('#taskForm').onsubmit = async event => {
     turn: Number(fields.who.value) === 2 && share === 'turns' ? turnWho : null,
     due: kind === 'loose' ? null : fields.due.value,
     every_days: kind === 'repeat' ? fields.every_days.valueAsNumber : null,
+    no_pause: kind !== 'loose' && noPause,
     icon: iconPad.blank ? null : iconPad.canvas.toDataURL('image/png'),
   };
   if (editing) await api('PUT', `/api/tasks/${editing.id}`, task);
@@ -1678,6 +1747,40 @@ $('#deleteTask').onclick = async () => {
   load();
 };
 $('#cancelTask').onclick = () => $('#taskDialog').close();
+
+function markAway() {
+  const { value } = $('#awayForm').elements.until;
+  $$('#awayChips button').forEach(chip => chip.ariaPressed = String(inDays(Number(chip.dataset.days)) === value));
+}
+$('#awayButton').onclick = () => {
+  const { until } = $('#awayForm').elements;
+  until.min = inDays(1);
+  until.value = state.away?.until ?? inDays(7);
+  $('#saveAway').textContent = state.away ? 'Skift dato' : 'Sæt på pause';
+  markAway();
+  $('#awayDialog').showModal();
+};
+$('#awayChips').onclick = event => {
+  const chip = event.target.closest('button');
+  if (!chip) return;
+  $('#awayForm').elements.until.value = inDays(Number(chip.dataset.days));
+  markAway();
+};
+$('#awayForm').elements.until.oninput = markAway;
+$('#cancelAway').onclick = () => $('#awayDialog').close();
+$('#awayForm').onsubmit = async event => {
+  event.preventDefault();
+  await api('POST', '/api/away', { today: today(), until: event.target.elements.until.value });
+  $('#awayDialog').close();
+  toast('God tur! Opgaverne holder pause.');
+  load();
+};
+$('#homeAgain').onclick = async () => {
+  await api('POST', '/api/away/end', { today: today() });
+  await load();
+  toast('Velkommen hjem!');
+  burst(true);
+};
 $('#addTask').onclick = () => openTask();
 
 const hearts = ['<2', '3<'];

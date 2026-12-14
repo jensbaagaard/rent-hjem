@@ -8,6 +8,8 @@ Python standard library and SQLite only. No packages to install, no build step.
 
 A task is one of three kinds: once (gone when done), fixed interval (due again N days after it was done), or as needed (no date, stays on the list and shows who did it last). Everything that gets done is kept in a history, shown under "Klaret" on the task tab.
 
+When no one is home, tap the suitcase and pick the day you are back: tasks stop counting down until then, or until someone presses "Hjemme igen". A task can be set to keep counting ("Tæller videre"), for things like watering plants.
+
 ## Run locally
 
 ```sh
